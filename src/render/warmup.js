@@ -12,29 +12,83 @@
 import * as THREE from 'three';
 import { cloudUniforms, patchCloudShadow } from './atmosphere.js';
 
-let ctx = null, target = null, depthTarget = null, shadowScene = null;
+let ctx = null, target = null, depthTarget = null;
+const compileQueue = [];
+let compileRunning = false;
+
+function pumpCompileQueue() {
+  if (compileRunning || !compileQueue.length) return;
+  compileRunning = true;
+  const task = compileQueue.shift();
+  task.started = true;
+  (async () => {
+    try {
+      await task.run();
+      task.resolve();
+    } catch {
+      task.resolve();
+    } finally {
+      compileRunning = false;
+      if (compileQueue.length) requestAnimationFrame(pumpCompileQueue);
+    }
+  })();
+}
 const SHADOW_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide };
-const defaultDepth = new Map();          // stand-ins for three's own depth material, per variant
-const warmedKeys = new Set();
+const defaultDepth = new Map();          // immutable stand-ins for three's own depth material, per variant
+const alphaDepthCache = new WeakMap();   // per-material cut-out depth material (matches shadows.js depthFor)
+const warmedPromises = new Map();        // key -> Promise resolving only once that shader actually finished compiling
 let warmedMode = '';
+let dummyAlphaTex = null;
 
 /** offscreen(): true when the scene is drawn into a render target (post-processing on: linear colour, no tone map). */
 export function setWarmContext(renderer, scene, camera, offscreen = () => false, shadowCamera = null) {
   ctx = { renderer, scene, camera, offscreen, shadowCamera };
 }
 
-export function resetWarmCache() { warmedKeys.clear(); warmedMode = ''; }
+export function resetWarmCache() { warmedPromises.clear(); warmedMode = ''; }
+
+function depthForMaterial(m) {
+  if (m.userData?.depthMaterial) return m.userData.depthMaterial;
+  if (!(m.alphaTest > 0 && m.map)) return null;
+  let d = alphaDepthCache.get(m);
+  if (!d) {
+    d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: m.map, alphaTest: m.alphaTest, side: m.side });
+    alphaDepthCache.set(m, d);
+  }
+  return d;
+}
 
 // the depth material the shadow pass will use for material m (matches shadows.js depthFor + three's WebGLShadowMap)
 function shadowDepth(o, m) {
-  if (o.customDepthMaterial) return o.customDepthMaterial;
   const cut = m.alphaTest > 0 && (m.map || m.alphaMap);
   const side = cut ? m.side : (m.shadowSide ?? SHADOW_SIDE[m.side]);
-  const k = `${side}|${cut ? 1 : 0}|${m.wireframe ? 1 : 0}|${m.displacementMap ? 1 : 0}`;
+  const custom = o.customDepthMaterial || depthForMaterial(m);
+  if (custom) {
+    // Match what Three.js WebGLShadowMap.getDepthMaterial() writes onto customDepthMaterial at shadow render time
+    custom.side = side;
+    if (m.map && !custom.map) custom.map = m.map;
+    return custom;
+  }
+  const mapCh = m.map ? (m.map.channel || 0) : -1;
+  const aCh = m.alphaMap ? (m.alphaMap.channel || 0) : -1;
+  const k = `${side}|${cut ? 1 : 0}|${mapCh}|${aCh}|${m.wireframe ? 1 : 0}|${m.displacementMap ? 1 : 0}`;
   let d = defaultDepth.get(k);
-  if (!d) { d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); defaultDepth.set(k, d); }
-  Object.assign(d, { side, alphaMap: m.alphaMap, alphaTest: m.alphaTest, map: m.map, wireframe: m.wireframe,
-                     displacementMap: m.displacementMap, displacementScale: m.displacementScale, displacementBias: m.displacementBias });
+  if (!d) {
+    if ((m.map || m.alphaMap || m.displacementMap) && !dummyAlphaTex) {
+      dummyAlphaTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      dummyAlphaTex.needsUpdate = true;
+    }
+    d = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      side,
+      wireframe: !!m.wireframe,
+      alphaTest: cut ? (m.alphaTest || 0.5) : 0,
+      map: m.map ? dummyAlphaTex : null,
+      alphaMap: cut && m.alphaMap ? dummyAlphaTex : null,
+      displacementMap: m.displacementMap ? dummyAlphaTex : null,
+    });
+    defaultDepth.set(k, d);
+  }
   return d;
 }
 
@@ -50,7 +104,10 @@ export function applyShadowFlags(root, receiveOnly = false) {
         o.receiveShadow = true;
         const bulk = o.isInstancedMesh && o.count > 4000 && !m.userData?.depthMaterial;
         o.castShadow = !ro && !bulk && !o.userData.receiveOnly && !(o.geometry && o.geometry.type === 'PlaneGeometry');
-        if (o.castShadow && !o.customDepthMaterial && m.userData?.depthMaterial) o.customDepthMaterial = m.userData.depthMaterial;
+        if (o.castShadow && !o.customDepthMaterial) {
+          const dm = depthForMaterial(m);
+          if (dm) o.customDepthMaterial = dm;
+        }
       }
     }
     for (const ch of o.children) visit(ch, ro);
@@ -62,8 +119,12 @@ function matSig(m) {
   if (!m) return '';
   const key = m.customProgramCacheKey ? m.customProgramCacheKey() : m.type;
   const defs = m.defines ? Object.keys(m.defines).sort().join(',') : '';
-  return `${m.type}|${key}|${defs}|${m.map ? 1 : 0}${m.normalMap ? 1 : 0}${m.roughnessMap ? 1 : 0}${m.metalnessMap ? 1 : 0}${m.alphaMap ? 1 : 0}`
-       + `|${m.vertexColors ? 1 : 0}${m.flatShading ? 1 : 0}${m.alphaTest > 0 ? 1 : 0}${m.transparent ? 1 : 0}${m.side}|${m.map?.channel || 0}`;
+  const ch = (t) => (t ? 1 + (t.channel || 0) : 0);
+  const phys = m.isMeshPhysicalMaterial
+    ? `|${m.clearcoat > 0 ? 1 : 0}${m.sheen > 0 ? 1 : 0}${m.transmission > 0 ? 1 : 0}${m.iridescence > 0 ? 1 : 0}${m.anisotropy > 0 ? 1 : 0}${ch(m.specularIntensityMap)}${ch(m.specularColorMap)}`
+    : '';
+  return `${m.type}|${key}|${defs}|${ch(m.map)}${ch(m.normalMap)}${ch(m.roughnessMap)}${ch(m.metalnessMap)}${ch(m.aoMap)}${ch(m.emissiveMap)}${ch(m.alphaMap)}${ch(m.bumpMap)}${ch(m.displacementMap)}${ch(m.lightMap)}`
+       + `|${m.vertexColors ? 1 : 0}${m.flatShading ? 1 : 0}${m.alphaTest > 0 ? 1 : 0}${m.transparent ? 1 : 0}${m.wireframe ? 1 : 0}${m.fog === false ? 0 : 1}${m.dithering ? 1 : 0}${m.premultipliedAlpha ? 1 : 0}${m.toneMapped === false ? 0 : 1}|${m.side}|${m.normalMapType || 0}|${m.depthPacking || 0}${phys}`;
 }
 
 function standIn(o, material) {
@@ -79,34 +140,68 @@ function standIn(o, material) {
   return s;
 }
 
-async function compileInBatches(r, group, cam, sc, targetRT, batchSize) {
-  if (!group.children.length) return;
+function compileSerialized(r, group, keys, cam, sc, targetRT, batchSize, immediate = false, noFog = false, priority = 1) {
+  if (!group.children.length) return Promise.resolve();
   const items = group.children.slice();
-  if (!batchSize || items.length <= batchSize) {
-    const prev = r.getRenderTarget();
+  const runChunk = (chunk) => {
+    const prevRT = r.getRenderTarget();
+    const prevFog = noFog ? sc.fog : undefined;
     if (targetRT) r.setRenderTarget(targetRT);
-    await r.compileAsync(group, cam, sc).catch(() => {});
-    r.setRenderTarget(prev);
-    return;
+    if (noFog) sc.fog = null;
+    let p;
+    try {
+      p = r.compileAsync(chunk, cam, sc);
+    } finally {
+      // Restore synchronously right after program creation (before awaiting KHR_parallel_shader_compile)
+      // so main render frames never observe fog=null or wrong renderTarget.
+      if (noFog) sc.fog = prevFog;
+      r.setRenderTarget(prevRT);
+    }
+    return p.catch(() => {});
+  };
+  if (immediate) {
+    const p = runChunk(group);
+    for (let i = 0; i < keys.length; i++) warmedPromises.set(keys[i], { promise: p, task: null });
+    return p;
   }
-  for (let i = 0; i < items.length; i += batchSize) {
-    const chunk = new THREE.Group();
-    for (let j = i; j < Math.min(i + batchSize, items.length); j++) chunk.add(items[j]);
-    const prev = r.getRenderTarget();
-    if (targetRT) r.setRenderTarget(targetRT);
-    await r.compileAsync(chunk, cam, sc).catch(() => {});
-    r.setRenderTarget(prev);
-    if (i + batchSize < items.length) await new Promise((res) => requestAnimationFrame(res));
+  const step = batchSize > 0 ? batchSize : 1;
+  // Queue each small batch as its own prioritized task and register per-batch promises so high-priority arrivals
+  // only wait for their own shader key (and bump its queue priority if it was queued by low-priority catalog warm-up).
+  const jobs = [];
+  for (let i = 0; i < items.length; i += step) {
+    const end = Math.min(i + step, items.length);
+    const slice = items.slice(i, end);
+    let task;
+    const jobP = new Promise((resolve) => {
+      task = {
+        priority,
+        started: false,
+        resolve,
+        run: () => {
+          const chunk = new THREE.Group();
+          for (let j = 0; j < slice.length; j++) chunk.add(slice[j]);
+          return runChunk(chunk);
+        },
+      };
+      let idx = compileQueue.length;
+      while (idx > 0 && compileQueue[idx - 1].priority < priority) idx--;
+      compileQueue.splice(idx, 0, task);
+      pumpCompileQueue();
+    });
+    for (let k = i; k < end; k++) warmedPromises.set(keys[k], { promise: jobP, task });
+    jobs.push(jobP);
   }
+  return Promise.all(jobs).then(() => {});
 }
 
-export function warm(root, { depth: doDepth = true, onlyVisible = false, batchSize = 0 } = {}) {
+export function warm(root, { depth: doDepth = true, onlyVisible = false, batchSize = 0, independent = false, priority = 2 } = {}) {
   if (!ctx || !root) return Promise.resolve();
   try {
     const r = ctx.renderer, shadows = r.shadowMap.enabled, off = ctx.offscreen();
     const modeKey = `${shadows ? 1 : 0}|${off ? 1 : 0}`;
-    if (modeKey !== warmedMode) { warmedKeys.clear(); warmedMode = modeKey; }
+    if (modeKey !== warmedMode) { warmedPromises.clear(); warmedMode = modeKey; }
     const main = new THREE.Group(), depth = new THREE.Group(), seen = new Set();
+    const mainKeys = [], depthKeys = [], waitExisting = [];
     const visit = (o, castOk, ro) => {
       if (onlyVisible && !o.visible) return;
       if (o.userData.noShadow) castOk = false;
@@ -122,14 +217,39 @@ export function warm(root, { depth: doDepth = true, onlyVisible = false, batchSi
         const kind = `${o.isInstancedMesh ? 'i' : ''}${o.instanceColor ? 'c' : ''}${o.isLine ? 'l' : ''}${o.isPoints ? 'p' : ''}${o.receiveShadow ? 'r' : ''}`
                    + `|${Object.keys(o.geometry?.attributes || {}).join()}`;
         const key = 'M|' + mats.map(matSig).join(';') + '|' + kind;
-        if (!seen.has(key) && !warmedKeys.has(key)) { seen.add(key); warmedKeys.add(key); main.add(standIn(o, o.material)); }
+        if (!seen.has(key)) {
+          seen.add(key);
+          const existing = warmedPromises.get(key);
+          if (existing) {
+            if (existing.task && !existing.task.started && priority > existing.task.priority) {
+              existing.task.priority = priority;
+              compileQueue.sort((a, b) => b.priority - a.priority);
+              pumpCompileQueue();
+            }
+            waitExisting.push(existing.promise);
+          } else { mainKeys.push(key); main.add(standIn(o, o.material)); }
+        }
         // the shadow pass draws casters with a depth material (their own, as shadows.js assigns it, or three's)
         const bulk = o.isInstancedMesh && o.count > 4000 && !m0?.userData?.depthMaterial;
         if (doDepth && shadows && castOk && !ro && !bulk && !o.userData.receiveOnly && o.isMesh && m0 && !m0.isShaderMaterial && !o.isLineSegments2) {
-          if (!o.customDepthMaterial && m0.userData?.depthMaterial) o.customDepthMaterial = m0.userData.depthMaterial;
+          if (!o.customDepthMaterial) {
+            const dm = depthForMaterial(m0);
+            if (dm) o.customDepthMaterial = dm;
+          }
           const d = shadowDepth(o, m0);
-          const dk = `D|${matSig(d)}|${o.isInstancedMesh ? 'i' : ''}|${Object.keys(o.geometry?.attributes || {}).join()}`;
-          if (!seen.has(dk) && !warmedKeys.has(dk)) { seen.add(dk); warmedKeys.add(dk); depth.add(standIn(o, d)); }
+          const dk = `D|${matSig(d)}|${o.isInstancedMesh ? 'i' : ''}${o.instanceColor ? 'c' : ''}|${Object.keys(o.geometry?.attributes || {}).join()}`;
+          if (!seen.has(dk)) {
+            seen.add(dk);
+            const existing = warmedPromises.get(dk);
+            if (existing) {
+              if (existing.task && !existing.task.started && priority > existing.task.priority) {
+                existing.task.priority = priority;
+                compileQueue.sort((a, b) => b.priority - a.priority);
+                pumpCompileQueue();
+              }
+              waitExisting.push(existing.promise);
+            } else { depthKeys.push(dk); depth.add(standIn(o, d)); }
+          }
         }
       }
       for (const ch of o.children) visit(ch, castOk, ro);
@@ -137,18 +257,19 @@ export function warm(root, { depth: doDepth = true, onlyVisible = false, batchSi
     visit(root, true, false);
     target ||= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     depthTarget ||= new THREE.WebGLRenderTarget(1, 1);
-    shadowScene ||= new THREE.Scene();
     const sCam = ctx.shadowCamera || ctx.camera;
-    if (batchSize > 0) {
-      return (async () => {
-        await compileInBatches(r, main, ctx.camera, ctx.scene, off ? target : null, batchSize);
-        if (doDepth) await compileInBatches(r, depth, sCam, shadowScene, depthTarget, batchSize);
-      })();
-    }
+    const immediate = independent || (onlyVisible && !batchSize);
+    const step = batchSize > 0 ? batchSize : 1;
     const jobs = [];
-    if (main.children.length) jobs.push(compileInBatches(r, main, ctx.camera, ctx.scene, off ? target : null, 0));
-    if (doDepth && depth.children.length) jobs.push(compileInBatches(r, depth, sCam, shadowScene, depthTarget, 0));
-    return Promise.all(jobs);
+    if (main.children.length) {
+      jobs.push(compileSerialized(r, main, mainKeys, ctx.camera, ctx.scene, off ? target : null, step, immediate, false, priority));
+    }
+    if (doDepth && depth.children.length) {
+      // Exact match for Three.js WebGLShadowMap: sun.shadow.camera + ctx.scene with fog=null + BackSide/map depth material.
+      jobs.push(compileSerialized(r, depth, depthKeys, sCam, ctx.scene, depthTarget, step, immediate, true, priority));
+    }
+    if (waitExisting.length) jobs.push(...waitExisting);
+    return jobs.length ? Promise.all(jobs).then(() => {}) : Promise.resolve();
   } catch (e) {
     console.warn('Shader warm-up:', e.message);
     return Promise.resolve();
@@ -251,20 +372,31 @@ export function warmCatalog({ terrain, trees, buildings, roads3d, streets, paddi
   const gVC = tinyGeo();
   gVC.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
   const stdVariants = [
-    [gBase, { roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false],
-    [gBase, { map: dummyTex, roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false],
-    [gBase, { map: dummyTex, roughness: 0.84, metalness: 0, alphaTest: 0.45, side: THREE.DoubleSide }, false],
-    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false],
-    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, true],
-    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false],
-    [gBase, { map: dummyTex, aoMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false],
-    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, roughness: 1, metalness: 0, side: THREE.FrontSide }, false],
-    [gVC,   { vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }, false],
+    [gBase, { roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false, false],
+    [gBase, { roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false, true],
+    [gBase, { map: dummyTex, roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, roughness: 0.85, metalness: 0, side: THREE.FrontSide }, false, true],
+    [gBase, { map: dummyTex, roughness: 0.84, metalness: 0, alphaTest: 0.45, side: THREE.DoubleSide }, false, false],
+    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, true],
+    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.DoubleSide }, false, false],
+    [gBase, { map: dummyTex, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, true, false],
+    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.DoubleSide }, false, false],
+    [gBase, { map: dummyTex, aoMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, aoMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, true],
+    [gBase, { map: dummyTex, normalMap: dummyLin, aoMap: dummyLin, roughnessMap: dummyLin, metalnessMap: dummyLin, roughness: 1, metalness: 1, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, roughness: 1, metalness: 0, side: THREE.FrontSide }, false, false],
+    [gBase, { map: dummyTex, normalMap: dummyLin, roughnessMap: dummyLin, roughness: 1, metalness: 0, side: THREE.DoubleSide }, false, false],
+    [gVC,   { vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.DoubleSide }, false, false],
+    [gVC,   { vertexColors: true, roughness: 0.88, metalness: 0, side: THREE.FrontSide }, false, false],
   ];
-  for (const [geo, opts, phys] of stdVariants) {
-    root.add(new THREE.InstancedMesh(geo, makeStd(opts, phys), 1));
+  for (const [geo, opts, phys, noShadow] of stdVariants) {
+    const im = new THREE.InstancedMesh(geo, makeStd(opts, phys), 1);
+    if (noShadow) im.userData.noShadow = true;
+    root.add(im);
   }
-  return warm(root, { batchSize: 3 });
+  return warm(root, { batchSize: 1, priority: 0 });
 }
 
 /** Pre-compile buildingKit near & far shaders before buildings swaps them in. */
@@ -283,5 +415,5 @@ export function warmBuildingKit(kit) {
     g.instanceCount = 1;
     root.add(new THREE.Mesh(g, mat));
   }
-  return warm(root, { batchSize: 3 });
+  return warm(root, { batchSize: 1, priority: 1 });
 }

@@ -41,11 +41,11 @@ function tuftGeometry(blades = 11) {
 }
 
 export class GrassLayer {
-  constructor(meta, terrain, textures, { roads3d = null, mobile = false, time, range = null } = {}) {
+  constructor(meta, terrain, textures, { roads3d = null, mobile = false, time, range = null, cap = null } = {}) {
     this.meta = meta; this.terrain = terrain; this.surface = terrain.surface; this.textures = textures;
     this.roads3d = roads3d; this.ex = meta.vert_exag;
     this.R = range ?? (mobile ? 60 : 110);
-    this.cap = mobile ? 2500 : 16000;
+    this.cap = cap ?? (mobile ? 2500 : 16000);
     this.cells = new Map(); this.images = new Map(); this.bboxes = new WeakMap();
     this.group = new THREE.Group(); this.group.name = 'grass';
     const geo = tuftGeometry();
@@ -85,21 +85,45 @@ export class GrassLayer {
     this._tintBuf = new Float32Array(PER_CELL * 4);
   }
 
-  // a group's satellite / land-use image on a canvas; pixels are read in 64 px blocks as needed (reading a whole
-  // 1344 px image back took ~11 ms, a hitch whenever the camera entered a new group)
+  // Decode group's satellite / land-use image off the main thread once via createImageBitmap, then read 64x64 blocks
+  // through a single reusable scratch canvas (avoids the 25-42 ms synchronous JPEG/PNG decode hitch on entering a new group).
   image(kind, gx, gy) {
     const k = `${kind}${gx}_${gy}`;
     if (this.images.has(k)) return this.images.get(k);
     const img = this.textures[kind]?.[gy]?.[gx]?.image;
-    let im = null;
-    if (img && img.width) {
-      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
-      im = { w: img.width, h: img.height, g, blocks: new Map() };
+    if (!img || !img.width) { this.images.set(k, null); return null; }
+    if (typeof createImageBitmap === 'function' && !(img instanceof ImageBitmap)) {
+      const im = { loading: true, bmp: null, w: img.width, h: img.height, blocks: new Map() };
+      if (this.images.size > 8) {
+        const oldKey = this.images.keys().next().value;
+        this.images.get(oldKey)?.bmp?.close?.();
+        this.images.delete(oldKey);
+      }
+      this.images.set(k, im);
+      const decode = img.src
+        ? fetch(img.src).then((r) => r.blob()).then((b) => createImageBitmap(b))
+        : createImageBitmap(img);
+      decode.then((bmp) => {
+        im.bmp = bmp; im.loading = false;
+      }).catch(() => { im.bmp = img; im.loading = false; });
+      return im;
     }
+    const im = { loading: false, bmp: img, w: img.width, h: img.height, blocks: new Map() };
     if (this.images.size > 8) this.images.delete(this.images.keys().next().value);
     this.images.set(k, im);
     return im;
+  }
+
+  /** Pre-decode satellite & land-use bitmaps for a flight destination off the main thread. */
+  prefetch(pos) {
+    if (!pos || pos.y > this.R * 1.6 + 800) return;
+    const m = this.meta, span = m.group * m.grid_res_m;
+    const gx = Math.floor((pos.x + m.width_m / 2 - m.grid_res_m / 2) / span);
+    const gy = Math.floor((m.height_m / 2 - m.grid_res_m / 2 + pos.z) / span);
+    if (gx >= 0 && gy >= 0 && gx < m.groups[0] && gy < m.groups[1]) {
+      this.image('crop', gx, gy);
+      this.image('sat', gx, gy);
+    }
   }
 
   pixel(kind, x, y) {
@@ -107,15 +131,21 @@ export class GrassLayer {
     const gx = Math.floor((x + m.width_m / 2 - m.grid_res_m / 2) / span), gy = Math.floor((m.height_m / 2 - m.grid_res_m / 2 - y) / span);
     if (gx < 0 || gy < 0 || gx >= m.groups[0] || gy >= m.groups[1]) return null;
     const im = this.image(kind, gx, gy);
-    if (!im) return null;
+    if (!im || im.loading) return null;
     const [cx, cy] = groupCentre(m, gx, gy);
     const u = (x - cx) / span + 0.5, v = (cy - y) / span + 0.5;
     const px = Math.min(im.w - 1, Math.max(0, Math.floor(u * im.w))), py = Math.min(im.h - 1, Math.max(0, Math.floor(v * im.h)));
     const bk = (py >> 6) * 1000 + (px >> 6);
     let b = im.blocks.get(bk);
     if (!b) {
+      if (!this._scratchCtx) {
+        const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+        this._scratchCtx = c.getContext('2d', { willReadFrequently: true });
+      }
       const bx = (px >> 6) << 6, by = (py >> 6) << 6;
-      b = im.g.getImageData(bx, by, Math.min(64, im.w - bx), Math.min(64, im.h - by));
+      const bw = Math.min(64, im.w - bx), bh = Math.min(64, im.h - by);
+      this._scratchCtx.drawImage(im.bmp, bx, by, bw, bh, 0, 0, bw, bh);
+      b = this._scratchCtx.getImageData(0, 0, bw, bh);
       if (im.blocks.size > 64) im.blocks.delete(im.blocks.keys().next().value);
       im.blocks.set(bk, b);
     }
@@ -222,6 +252,14 @@ export class GrassLayer {
     if (cp.y - ground > this.R * 1.6) { if (this.mesh.count) { this.mesh.count = 0; this.key = ''; } return; }
     const R = this.R, i0 = Math.floor((cp.x - R) / CELL), i1 = Math.floor((cp.x + R) / CELL);
     const j0 = Math.floor((-cp.z - R) / CELL), j1 = Math.floor((-cp.z + R) / CELL);
+    // Ensure current group's bitmaps are decoded off-thread before building cells (zero main-thread decode hitch).
+    const m = this.meta, span = m.group * m.grid_res_m;
+    const cgx = Math.floor((cp.x + m.width_m / 2 - m.grid_res_m / 2) / span);
+    const cgy = Math.floor((m.height_m / 2 - m.grid_res_m / 2 + cp.z) / span);
+    if (cgx >= 0 && cgy >= 0 && cgx < m.groups[0] && cgy < m.groups[1]) {
+      const imC = this.image('crop', cgx, cgy), imS = this.image('sat', cgx, cgy);
+      if ((imC && imC.loading) || (imS && imS.loading)) return;
+    }
     const want = [];
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
       const dx = Math.max(Math.abs((i + 0.5) * CELL - cp.x) - CELL / 2, 0), dy = Math.max(Math.abs((j + 0.5) * CELL + cp.z) - CELL / 2, 0);

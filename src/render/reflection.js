@@ -57,17 +57,20 @@ export class WaterReflection {
    * @param hide    objects to hide during the pass (sky dome, overlays)
    * @param flying  true while camera is flying between places (throttles redraw rate; full rate on settle)
    */
-  update(camera, waterY, hide = [], flying = false) {
+  update(camera, waterY, hide = [], flying = false, frameIdx = null) {
     const R = GLOBALS.uRefl.value;
     const h = camera.position.y - waterY;
     if (!this.scale || !(h > 0) || h > this.maxHeight) { R.x = 0; this.lastY = NaN; this.wasFlying = flying; return; }
     this.frame++;
+    const fIdx = frameIdx ?? this.frame;
     const justSettled = this.wasFlying && !flying;
+    if (justSettled) this.settleRefresh = 1;       // refresh 1 frame after shadows settle so both passes never stack on arrival
+    const doSettle = !flying && this.settleRefresh > 0 && --this.settleRefresh === 0;
     this.wasFlying = flying;
-    // While flying fast, refresh reflections every 3rd frame; when still, every `interval` frames; immediately on settle.
-    if (!justSettled && R.x === 1 && waterY === this.lastY) {
-      if (flying && this.frame % 3 !== 0) return;
-      if (!flying && this.lastView.equals(camera.matrixWorld) && this.frame % this.interval !== 0) return;
+    // While flying, refresh reflections strictly on frameIdx % 4 === 0 (even frames, never colliding with odd shadow frames).
+    if (flying && fIdx % 4 !== 0) return;
+    if (!flying && !doSettle && R.x === 1 && waterY === this.lastY) {
+      if (justSettled || (this.lastView.equals(camera.matrixWorld) && this.frame % this.interval !== 0)) return;
     }
     this.lastView.copy(camera.matrixWorld);
     this.lastY = waterY;

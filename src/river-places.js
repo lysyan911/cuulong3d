@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 
 export class RiverPlace {
-  constructor(parent, library, Instanced, terrain, meta, data) {
-    Object.assign(this, { lib: library, Instanced, terrain, meta, data });
+  constructor(parent, library, Instanced, terrain, meta, data, lodScale = null) {
+    Object.assign(this, { lib: library, Instanced, terrain, meta, data, lodScale });
     this.group = new THREE.Group();
     this.group.name = data.groupName || ('river-' + data.id);
     parent.add(this.group);
@@ -24,6 +24,20 @@ export class RiverPlace {
       for (const id of new Set([r.model, r.mid_model, r.far].filter(Boolean))) {
         this.capacity.set(id, (this.capacity.get(id) || 0) + 1);
       }
+    }
+  }
+
+  prefetch(pos, priority = 3) {
+    if (!this.group.visible || !this.group.parent.visible) return;
+    const s = this.lodScale, ns = s?.near ?? 1, ms = s?.mid ?? 1, xs = s?.max ?? 1;
+    const seen = new Set();
+    for (const r of this.data.instances) {
+      const y = this.groundY(r);
+      const d = Math.hypot(r.x - pos.x, r.north + pos.z, y - pos.y);
+      if (d > r.max_m * xs) continue;
+      const mid = r.mid_model || (r.model + '-mid');
+      const want = d < r.near_m * ns ? r.model : d < r.mid_m * ms ? mid : r.far;
+      if (want && !seen.has(want)) { seen.add(want); this.lib.prepare(want, priority); }
     }
   }
 
@@ -61,26 +75,28 @@ export class RiverPlace {
     if (++this.frame % 12 && !this.retry && this.last.distanceToSquared(camera.position) < 9) return;
     this.last.copy(camera.position);
     this.retry = false;
+    const s = this.lodScale, ns = s?.near ?? 1, ms = s?.mid ?? 1, xs = s?.max ?? 1, ls = s?.limit ?? 1;
     const out = new Map(), p = camera.position, candidates = [];
     for (const r of this.data.instances) {
       const y = this.groundY(r);
       const d = Math.hypot(r.x - p.x, r.north + p.z, y - p.y);
-      if (d > r.max_m) { this.active.delete(r.id); continue; }
+      if (d > r.max_m * xs) { this.active.delete(r.id); continue; }
       const previous = this.active.get(r.id);
-      const margin = r.kind === 'ferry' || r.kind === 'main' ? 25 : 15;
-      candidates.push({ r, d, previous, near: r.near_m + (previous === r.model ? margin : -margin) });
+      const margin = (r.kind === 'ferry' || r.kind === 'main' ? 25 : 15) * ns;
+      candidates.push({ r, d, previous, near: r.near_m * ns + (previous === r.model ? margin : -margin) });
     }
     const detailed = new Set();
     for (const [group, limit] of Object.entries(this.data.nearLimits || {})) {
+      const cap = ls < 1 ? Math.max(1, Math.round(limit * ls)) : limit;
       const eligible = candidates.filter(c => c.r.detail_group === group && c.d < c.near);
       eligible.sort((a, b) => (a.d - (a.previous === a.r.model ? 10 : 0)) - (b.d - (b.previous === b.r.model ? 10 : 0)) || a.r.id.localeCompare(b.r.id));
-      for (const c of eligible.slice(0, limit)) detailed.add(c.r.id);
+      for (const c of eligible.slice(0, cap)) detailed.add(c.r.id);
     }
     let cNear = 0, cMid = 0, cFar = 0;
     for (const { r, d, previous, near } of candidates) {
       const mid = r.mid_model || (r.model + '-mid');
-      const margin = 25;
-      const middle = r.mid_m + (previous === mid ? margin : -margin);
+      const margin = 25 * ms;
+      const middle = r.mid_m * ms + (previous === mid ? margin : -margin);
       const allowNear = !r.detail_group || detailed.has(r.id);
       const want = (d < near && allowNear) ? r.model : d < middle ? mid : r.far;
       if (!want) { this.active.delete(r.id); continue; }

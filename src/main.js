@@ -19,6 +19,7 @@ import { YardLayer } from './yards.js';
 import { FaunaLayer } from './fauna.js';
 import { BuildingKit } from './kit.js';
 import { setWarmContext, warm, warmCatalog, warmBuildingKit, resetWarmCache } from './render/warmup.js';
+import { setPrepareRenderer, tickPrepare, isPrepareIdle } from './render/prepare.js';
 import { OcclusionCuller } from './render/occlusion.js';
 import { PropsLayer } from './props.js';
 import { RoadFurnitureLayer } from './road-furniture.js';
@@ -48,6 +49,7 @@ async function main() {
   // ---------------------------------------------------------------- renderer, scene, camera
   const container = document.getElementById('viewport');
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  setPrepareRenderer(renderer);
   const TIER = detectDeviceTier(renderer);
   const QUALITY = TIER;
   const LOW_TIER = TIER.tier === 'low';
@@ -195,7 +197,7 @@ async function main() {
   // ---------------------------------------------------------------- trees, real buildings, roads (per group)
   const trees = new TreeLayer(meta, terrain, shared, { dataUrl: DATA, nearR: QUALITY.treeNear, farR: QUALITY.treeDist,
                                                        closeTrees: QUALITY.closeTrees, budgetMs: QUALITY.builderBudgetMs });
-  const buildings = new HouseLayer(meta, QUALITY.buildingDist, QUALITY.houseNear, terrain);
+  const buildings = new HouseLayer(meta, QUALITY.buildingDist, QUALITY.houseNear, terrain, { roofKitR: QUALITY.roofKitR, lowTier: LOW_TIER });
   // Codex's Mekong building kit replaces the generated near houses that fit one of its models (loads in the background)
   const buildingKit = new BuildingKit(buildings.uniforms, QUALITY.kitNear);
   buildingKit.load(surface).then(async () => {
@@ -204,10 +206,10 @@ async function main() {
     let kn = 0;                                // water reflections: the light versions all the way in
     reflection?.hooks.push((on) => { const u = buildingKit.uniforms.uKitNear; if (on) { kn = u.value; u.value = 0; } else u.value = kn; });
   }).catch((e) => console.warn('Building kit unavailable', e));
-  const roads = new RoadLayer(meta, QUALITY.roadScale, QUALITY.roadRibbon);
-  const streets = new StreetFurniture(trees, { traffic: !LOW_TIER });   // poles, cables, lamps, trees, stalls, traffic
+  const roads = new RoadLayer(meta, QUALITY.roadScale, QUALITY.roadRibbon, { lowTier: LOW_TIER });
+  const streets = new StreetFurniture(trees, { traffic: !LOW_TIER, showR: QUALITY.streetR });   // poles, cables, lamps, trees, stalls, traffic
   const roads3d = new Road3DLayer(meta, terrain, { farR: QUALITY.roadRibbon, streets, buildings });
-  const grass = new GrassLayer(meta, terrain, textures, { roads3d, mobile: LOW_TIER, time: shared.uTime, range: QUALITY.grassR });   // tufts and reeds near the camera
+  const grass = new GrassLayer(meta, terrain, textures, { roads3d, mobile: LOW_TIER, time: shared.uTime, range: QUALITY.grassR, cap: QUALITY.grassCap });   // tufts and reeds near the camera
   scene.add(grass.group);
   roads.group.add(roads3d.group);          // the Roads layer switch covers both
   const paddies = new PaddyLayer(terrain, { nearR: QUALITY.paddyNear, trees });   // bunds, dykes, thốt nốt palms
@@ -216,8 +218,8 @@ async function main() {
   if (trasu) scene.add(trasu.group);
   // hero houses (the owner's Blender models, ~36k triangles each) replace generated houses only right around the camera
   const props = new PropsLayer(meta, terrain, buildings, shared,
-                               { heroR: QUALITY.heroR, heroCap: QUALITY.heroCap, boatR: QUALITY.boatR, boatCap: QUALITY.boatCap, boatEvery: QUALITY.boatEvery });
-  const waterLife = new WaterLife(meta, terrain, props, { mobile: LOW_TIER, time: shared.uTime, range: QUALITY.waterLifeR });   // boat wakes, lục bình rafts
+                               { heroR: QUALITY.heroR, heroCap: QUALITY.heroCap, boatR: QUALITY.boatR, boatCap: QUALITY.boatCap, boatEvery: QUALITY.boatEvery, touristLod: QUALITY.touristLod });
+  const waterLife = new WaterLife(meta, terrain, props, { mobile: LOW_TIER, time: shared.uTime, range: QUALITY.waterLifeR, cap: QUALITY.waterLifeCap });   // boat wakes, lục bình rafts
   scene.add(waterLife.group);
   scene.add(props.group, props.boatGroup);
   const layerOf = { bld: buildings, roads, ways: roads3d, water: props };
@@ -328,6 +330,11 @@ async function main() {
     const ok = (p) => Number.isFinite(p.x + p.y + p.z);
     flight = { t0: performance.now(), ms, p0: ok(camera.position) ? camera.position.clone() : v.pos.clone(),
                t0v: ok(controls.target) ? controls.target.clone() : v.target.clone(), p1: v.pos.clone(), t1: v.target.clone() };
+    // Prefetch destination landmarks, place layers, boats, near houses, 10 m terrain detail & grass bitmaps ahead of arrival.
+    props.prefetch(v.pos, 3);
+    buildings.prefetch(v.pos);
+    terrain.prefetch(v.pos);
+    grass.prefetch(v.pos);
     // Start Trà Sư forest generation as soon as a flight targets near it so the canopy is ready before arrival.
     if (trasu && !trasu.built) {
       const tx = trasu.group.position.x, tz = trasu.group.position.z;
@@ -386,7 +393,8 @@ async function main() {
   // compile asynchronously in the background via KHR_parallel_shader_compile (zero long tasks) and swap in seamlessly.
   controls.update();
   setWarmContext(renderer, scene, camera, () => !!pipeline.composer, sun.shadow.camera);
-  const fullTerrainPromise = terrain.warmFullShader();   // starts parallel ANGLE compile immediately without blocking boot
+  // Start full terrain shader on ANGLE's background thread early (independent: true so it never blocks boot or compileChain)
+  const fullTerrainPromise = terrain.warmFullShader();
   await terrain.prebuild(camera);
   {
     let t0 = performance.now();
@@ -398,14 +406,15 @@ async function main() {
   }
   shadows.assign(scene);
   await warm(scene, { depth: false, onlyVisible: true });
-  // One hidden warm-up render initializes post-processing/AO targets before the loading screen clears
+  // One hidden warm-up render initializes post-processing/AO/shadow targets before the loading screen clears
+  if (shadows.enabled) sun.shadow.needsUpdate = true;
   sky.position.copy(camera.position);
   sky.material.uniforms.uCam.value.copy(camera.position);
   GLOBALS.uViewPos.value.copy(camera.position);
   pipeline.render();
   await new Promise((r) => requestAnimationFrame(r));
   ui.loading('ready', 1);
-  // Load close-up asset layers & compile remaining/shadow/near-layer shader variants progressively in the background
+  // Start close-up asset network loads during overview (their warm() runs at priority: 0 so active arrivals jump ahead).
   roadFurniture.load().catch(e => console.warn('Places assets unavailable:', e.message));
   canalAccess.load().catch(e => console.warn('Places assets unavailable:', e.message));
   mekongPlaces.load().then(() => {
@@ -415,10 +424,12 @@ async function main() {
       }
     }
   }).catch(e => console.warn('Places assets unavailable:', e.message));
-  yards.load().then(() => warm(yards.group, { batchSize: 3 })).catch(e => console.warn('Yards unavailable:', e.message));
-  fauna.load().then(() => warm(fauna.group, { batchSize: 3 })).catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });
+  yards.load().catch(e => console.warn('Yards unavailable:', e.message));
+  fauna.load().then(() => warm(fauna.group, { batchSize: 1, priority: 0 })).catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });
+  // Warm core close-up shaders at 1/frame during overview so fullTerrainPromise finishes uncontested and nui-sam has 0 newProgs.
   (async () => {
-    await warm(scene, { batchSize: 3 });
+    if (buildingKit.ready) await warmBuildingKit(buildingKit);
+    await warm(scene, { batchSize: 1, priority: 1 });
     await warmCatalog({ terrain, trees, buildings, roads3d, streets, paddies });
     await fullTerrainPromise;
   })();
@@ -526,19 +537,32 @@ async function main() {
     const nearPlane = eyePostcard && postcardEye.closeUp ? .15 : inWetland ? .35 : 5;
     if (camera.near !== nearPlane) { camera.near = nearPlane; camera.updateProjectionMatrix(); }
     if (camera.position.y < g) camera.position.y = g;
+    // Advance frame-paced GLB parsing & texture uploads (never stack uploads on reflection or shadow frames while flying).
+    const isReflFrame = isFlying && frameIdx % 4 === 0;
+    const isFreeFrame = !isFlying || frameIdx % 4 === 2;
+    tickPrepare({ isFlying, budgetMs: isFlying ? 3.0 : 4.5, maxTextures: isFreeFrame ? 1 : 0, maxCpu: isReflFrame ? 0 : 4, fromLoop: true });
+    if (!isFlying && camSpeed < 1 && frameIdx % 90 === 0 && isPrepareIdle()) props.prefetchNearby(camera.position);
     terrain.lodBias = underCanopy ? Math.max(1, QUALITY.lodBias) : QUALITY.lodBias;
     terrain.update(camera, fastFly);
-    if (!fastFly) {
+    const deferHeavy = fastFly || (isFlying && frameIdx % 3 === 0);
+    if (!deferHeavy) {
       paddies.update(camera);
       grass.update(camera);
     }
     if (trasu) trasu.update(camera);
     trees.update(camera, fastFly);
+    if (LOW_TIER && placedTrees.visible && placedTrees.children.length) {
+      const cp = camera.position, lim = QUALITY.treeDist + 200;
+      for (let i = 0; i < placedTrees.children.length; i++) {
+        const g = placedTrees.children[i], sp = g.userData.cullSphere;
+        if (sp) g.visible = cp.distanceTo(sp.center) - sp.radius < lim;
+      }
+    }
     buildings.update(camera, fastFly);
     roads.update(camera);
     if (!fastFly) roads3d.update(camera);
     props.update(camera, fastFly);
-    if (!fastFly) {
+    if (!deferHeavy) {
       waterLife.update(camera);
       yards.update(camera);
       if (!LOW_TIER || frameIdx % 2 === 0) {
@@ -551,11 +575,11 @@ async function main() {
     if (QUALITY.labelEvery <= 1 || frameIdx % QUALITY.labelEvery === 0 || camSpeed < 0.05) {
       overlays.update(camera, underCanopy, camera.position.y - camGround);
     }
-    shadows.update(camera, controls.target, scene, isFlying);
+    shadows.update(camera, controls.target, scene, isFlying, frameIdx);
     // Trà Sư: the flooded forest's water mirrors the trunks and boats, also under the canopy
     const overWetland = wetland && wetland.floodAt(controls.target.x, -controls.target.z) > .5 && camera.position.y < wetland.level + 400;
-    if (overWetland) reflection.update(camera, wetland.level + .025, reflSkip, isFlying);
-    else if (!underCanopy && surface) reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip, isFlying);
+    if (overWetland) reflection.update(camera, wetland.level + .025, reflSkip, isFlying, frameIdx);
+    else if (!underCanopy && surface) reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip, isFlying, frameIdx);
     else GLOBALS.uRefl.value.x = 0;
     occlusion.apply();
     pipeline.render();

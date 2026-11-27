@@ -12,6 +12,7 @@ import { editUniforms, applyEdits } from './terrain-edits.js';
 import { splitShoreSteps } from './shore.js';
 import { REFLECT_ALWAYS } from './render/reflection.js';
 import { applyShadowFlags, warm } from './render/warmup.js';
+import { loadImageBitmapTexture, queueTextureUploads, queueCpuJob } from './render/prepare.js';
 
 // Lightweight overview material used only for the first few seconds while the full terrain shader compiles in parallel.
 function patchBootTerrain(material, waterMask, shared) {
@@ -218,7 +219,7 @@ export class Terrain {
     g.setIndex([0, 1, 2]);
     const probe = new THREE.Mesh(g, this.materials[0][0]);
     probe.name = 'terrain';
-    await warm(probe, { depth: false });
+    await warm(probe, { depth: false, independent: true });
     g.dispose();
     this.activateFullMaterials();
   }
@@ -518,7 +519,7 @@ export class Terrain {
     const w = img.width, h = img.height, res = this.res, pm = spanJ * res / w;
     const toCol = (x) => ((x + this.W / 2) / res - 0.5 - J0) / spanJ * w - 0.5;
     const toRow = (y) => ((this.H / 2 - y) / res - 0.5 - I0) / spanI * h - 0.5;
-    let ctx = null, data = null;
+    let ctx = null;
     for (const L of this.lakes) {
       const [x0, y0, x1, y1] = L.box;
       const c0 = Math.max(0, Math.floor(toCol(x0))), c1 = Math.min(w - 1, Math.ceil(toCol(x1)));
@@ -528,19 +529,27 @@ export class Terrain {
         const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
         ctx = cv.getContext('2d', { willReadFrequently: true });
         ctx.drawImage(img, 0, 0);
-        data = ctx.getImageData(0, 0, w, h);
       }
-      for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
-        const j = J0 + (c + 0.5) / w * spanJ, i = I0 + (r + 0.5) / h * spanI;
-        const d = polyDist(L.poly, -this.W / 2 + (j + 0.5) * res, this.H / 2 - (i + 0.5) * res) - L.out;
-        if (d > L.reach) continue;
-        const k = Math.min(Math.max(0.5 - d / pm, 0), 1), o = (r * w + c) * 4;
-        data.data[o] = L.add ? Math.max(data.data[o], Math.round(k * 255)) : Math.round(k * 255);
-        if (L.jade) data.data[o + 2] = Math.round(Math.min(Math.max(0.5 - (d - 3) / pm, 0), 1) * 255 * L.jade);
+      // Read and write only this lake's tight bounding box instead of the entire 1344x1344 image.
+      const bw = c1 - c0 + 1, bh = r1 - r0 + 1;
+      const data = ctx.getImageData(c0, r0, bw, bh);
+      const px = data.data;
+      for (let r = r0; r <= r1; r++) {
+        const i = I0 + (r + 0.5) / h * spanI;
+        const wy = this.H / 2 - (i + 0.5) * res;
+        const rowOff = (r - r0) * bw;
+        for (let c = c0; c <= c1; c++) {
+          const j = J0 + (c + 0.5) / w * spanJ;
+          const d = polyDist(L.poly, -this.W / 2 + (j + 0.5) * res, wy) - L.out;
+          if (d > L.reach) continue;
+          const k = Math.min(Math.max(0.5 - d / pm, 0), 1), o = (rowOff + (c - c0)) * 4;
+          px[o] = L.add ? Math.max(px[o], Math.round(k * 255)) : Math.round(k * 255);
+          if (L.jade) px[o + 2] = Math.round(Math.min(Math.max(0.5 - (d - 3) / pm, 0), 1) * 255 * L.jade);
+        }
       }
+      ctx.putImageData(data, c0, r0);
     }
     if (!ctx) return;
-    ctx.putImageData(data, 0, 0);
     tex.image = ctx.canvas;
     tex.needsUpdate = true;
   }
@@ -763,8 +772,20 @@ export class Terrain {
     return g;
   }
 
-  /** 10 m detail entry for a tile's sub-tile, loading it if needed ({state, material, water, maskXf}). */
-  detailFor(t) {
+  /** Whether any mapped tourist lake overlaps grid cell rectangle [J0, J0+spanJ) x [I0, I0+spanI). */
+  hasLakeIn(J0, I0, spanJ, spanI) {
+    if (!this.lakes?.length) return false;
+    const xMin = -this.W / 2 + J0 * this.res, xMax = xMin + spanJ * this.res;
+    const yMax = this.H / 2 - I0 * this.res, yMin = yMax - spanI * this.res;
+    for (const L of this.lakes) {
+      const b = L.box;
+      if (b[2] >= xMin && b[0] <= xMax && b[3] >= yMin && b[1] <= yMax) return true;
+    }
+    return false;
+  }
+
+  /** 10 m detail entry for a tile's sub-tile, loading it off-thread & uploading paced before ready. */
+  detailFor(t, priority = 2) {
     const st = this.subOf[`${t.tx - t.gx * 7}_${t.ty - t.gy * 7}`];
     if (!st) return null;
     const key = `${t.gx}_${t.gy}_${st.s[0]}_${st.s[1]}`;
@@ -774,24 +795,45 @@ export class Terrain {
       this.detail.set(key, d);
       const [c0, c1, r0, r1] = st.tiles, T = this.T, G = this.G;
       const spanU = (c1 - c0) * T, spanV = (r1 - r0) * T;
+      const J0 = t.gx * G + c0 * T, I0 = t.gy * G + r0 * T;
+      const needsLakePaint = this.hasLakeIn(J0, I0, spanU, spanV);
       Promise.all([
-        this.loader.loadAsync(`${this.dataUrl}tex/sathi_${key}.jpg`),
-        this.loader.loadAsync(`${this.dataUrl}tex/waterhi_${key}.png`),
-      ]).then(([img, water]) => {
-        img.colorSpace = THREE.SRGBColorSpace;
-        img.anisotropy = this.anisotropy;
+        loadImageBitmapTexture(`${this.dataUrl}tex/sathi_${key}.jpg`, {
+          flipY: true, colorSpace: THREE.SRGBColorSpace, anisotropy: this.anisotropy,
+        }),
+        loadImageBitmapTexture(`${this.dataUrl}tex/waterhi_${key}.png`, {
+          flipY: !needsLakePaint, colorSpace: THREE.NoColorSpace, anisotropy: 1,
+        }),
+      ]).then(async ([img, water]) => {
         img.repeat.set(G / spanU, G / spanV);                       // group UV -> sub-tile UV
         img.offset.set((-c0 * T) / spanU, 1 - G / spanV + (r0 * T) / spanV);
-        water.colorSpace = THREE.NoColorSpace;
-        this.paintLakes(water, t.gx * G + c0 * T, t.gy * G + r0 * T, spanU, spanV);
+        if (needsLakePaint) {
+          water.flipY = true;                                       // paintLakes replaces image with unflipped canvas
+          await queueCpuJob(() => this.paintLakes(water, J0, I0, spanU, spanV), priority);
+        }
+        await queueTextureUploads([img, water], priority);
         const m = new THREE.MeshStandardMaterial({ map: img, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
         const maskXf = [img.repeat.x, img.repeat.y, img.offset.x, img.offset.y];   // same mapping as the imagery
         patchTerrainMaterial(m, water, this.shared, { maskXf, texelM: 10, crop: t.crop });
         Object.assign(d, { state: 'ready', material: m, textures: [img, water], water, maskXf });
+        this.lastCam.set(Infinity, Infinity, Infinity);
       }).catch(() => { d.state = 'failed'; });
     }
     d.lastUsed = this.frame;
     return d;
+  }
+
+  /** Prefetch the 10 m detail sub-tile(s) around a flight destination ahead of arrival. */
+  prefetch(pos) {
+    if (!pos || pos.y > 12000) return;
+    const tileWorld = this.T * this.res;
+    for (let ti = 0; ti < this.tiles.length; ti++) {
+      const t = this.tiles[ti];
+      const dx = pos.x - t.center.x, dy = pos.y - t.center.y, dz = pos.z - t.center.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      let lod = Math.floor(Math.log2(Math.max(d, 1) / (tileWorld * 1.2))) + 1 + this.lodBias - (t.hill ? 1 : 0);
+      if (lod <= DETAIL_LOD) this.detailFor(t, 2);
+    }
   }
 
   releaseDetail() {
@@ -841,7 +883,6 @@ export class Terrain {
   update(camera, fastMoving = false) {
     this.frame++;
     const cp = camera.position;
-    if (!this.fullReady && cp.y < 5000) this.activateFullMaterials();
     if (!this.jobs.size && !this.mergeDirty && !this.detailLoading && this.lodBias === this.lastLodBias
         && cp.distanceToSquared(this.lastCam) < 4 && this.frame % 30 !== 0) {
       return;

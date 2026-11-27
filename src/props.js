@@ -7,6 +7,7 @@
 // Models load the first time they are needed. Each model is merged per material and drawn instanced.
 import * as THREE from 'three';
 import { warm, applyShadowFlags } from './render/warmup.js';
+import { queueCpuJob, queueTextureUploads, collectTextures } from './render/prepare.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OCC_SOURCES } from './render/occlusion.js';
@@ -60,57 +61,74 @@ const BOAT = {   // length, beam, speed (m/s)
 // ---------------------------------------------------------------- model library
 class Library {
   constructor() { this.loader = new GLTFLoader(); this.loader.setMeshoptDecoder(MeshoptDecoder); this.models = new Map(); this.surfaceMaps = new Map(); }
-  /** Returns the model if loaded, else starts loading it and returns null. */
-  get(id) {
+  /** Start fetching, parsing, uploading textures & warming shaders ahead of arrival (paced across frames). */
+  prepare(id, priority = 1) {
+    if (!id) return null;
     const m = this.models.get(id);
     if (m) return m.ready ? m : null;
-    const entry = { ready: false };
+    const entry = { ready: false, noShadow: id.endsWith('-lod') || !!landmarkSpec(id)?.lake };
     this.models.set(id, entry);
-    this.loader.loadAsync(`${MODELS}${id}.glb`).then((gltf) => {
-      gltf.scene.updateMatrixWorld(true);
-      const byMat = new Map();
-      gltf.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        const original = o.geometry.clone().applyMatrix4(o.matrixWorld);
-        // Authored landmarks have baked metric UVs; preserve them and embedded maps.
-        const g = authoredMaps(id) ? original : metricUVs(original);
-        if (g !== original) original.dispose();
-        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && !(id === 'canal-access/moored-blue-sampan' && k === 'color')) g.deleteAttribute(k);
-        if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        const mat = mats[0];
-        if (!byMat.has(mat.uuid)) byMat.set(mat.uuid, { mat, geos: [] });
-        byMat.get(mat.uuid).geos.push(g);
-      });
-      entry.parts = [...byMat.values()].map(({ mat, geos }) => {
-        const daPhuocSheets = id.startsWith('da-phuoc') && mat.side === THREE.DoubleSide;
-        const bungSheets = (id.startsWith('bung-house-') || id.startsWith('bung-landing-')) && mat.side === THREE.DoubleSide;
-        const xvaySheets = id.replace(/-(lod|mid)$/, '') === 'xvay-ton' && mat.side === THREE.DoubleSide;
-        mat.side = mat.alphaTest > 0 || xvaySheets || daPhuocSheets || bungSheets ? THREE.DoubleSide : THREE.FrontSide;
-        // Full and far authored exports use identical baked maps: upload each only once.
-        if (authoredMaps(id)) {
-          const discarded = new Set();
-          for (const channel of ['map', 'roughnessMap', 'metalnessMap']) {
-            const tex = mat[channel];
-            if (!tex) continue;
-            const key = mat.name + ':' + channel, shared = this.surfaceMaps.get(key);
-            if (shared) { mat[channel] = shared; if (tex !== shared) discarded.add(tex); }
-            else this.surfaceMaps.set(key, tex);
+    const url = `${MODELS}${id}.glb`;
+    const basePath = `${MODELS}${id.includes('/') ? id.slice(0, id.lastIndexOf('/') + 1) : ''}`;
+    fetch(url)
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.arrayBuffer(); })
+      .then((buf) => queueCpuJob(() => new Promise((res, rej) => this.loader.parse(buf, basePath, res, rej)), priority))
+      .then((gltf) => queueCpuJob(() => {
+        gltf.scene.updateMatrixWorld(true);
+        const byMat = new Map();
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const original = o.geometry.clone().applyMatrix4(o.matrixWorld);
+          // Authored landmarks have baked metric UVs; preserve them and embedded maps.
+          const g = authoredMaps(id) ? original : metricUVs(original);
+          if (g !== original) original.dispose();
+          for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv' && !(id === 'canal-access/moored-blue-sampan' && k === 'color')) g.deleteAttribute(k);
+          if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          const mat = mats[0];
+          if (!byMat.has(mat.uuid)) byMat.set(mat.uuid, { mat, geos: [] });
+          byMat.get(mat.uuid).geos.push(g);
+        });
+        entry.parts = [...byMat.values()].map(({ mat, geos }) => {
+          const daPhuocSheets = id.startsWith('da-phuoc') && mat.side === THREE.DoubleSide;
+          const bungSheets = (id.startsWith('bung-house-') || id.startsWith('bung-landing-')) && mat.side === THREE.DoubleSide;
+          const xvaySheets = id.replace(/-(lod|mid)$/, '') === 'xvay-ton' && mat.side === THREE.DoubleSide;
+          mat.side = mat.alphaTest > 0 || xvaySheets || daPhuocSheets || bungSheets ? THREE.DoubleSide : THREE.FrontSide;
+          // Full and far authored exports use identical baked maps: upload each only once.
+          if (authoredMaps(id)) {
+            const discarded = new Set();
+            for (const channel of ['map', 'roughnessMap', 'metalnessMap', 'aoMap', 'normalMap']) {
+              const tex = mat[channel];
+              if (!tex) continue;
+              const key = mat.name + ':' + channel, shared = this.surfaceMaps.get(key);
+              if (shared) { mat[channel] = shared; if (tex !== shared) discarded.add(tex); }
+              else this.surfaceMaps.set(key, tex);
+            }
+            for (const tex of discarded) if (![mat.map, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.normalMap].includes(tex)) tex.dispose();
           }
-          for (const tex of discarded) if (![mat.map, mat.roughnessMap, mat.metalnessMap].includes(tex)) tex.dispose();
-        }
-        const geometry = mergeGeometries(geos); geos.forEach(g => g.dispose());
-        return { geometry, material: weathered(modelPhotoMaterial(mat, id)) };
-      });
-      // compile its shaders in the background before first use (a first look at a landmark froze ~150 ms)
-      const probe = new THREE.Group();
-      for (const { geometry, material } of entry.parts) probe.add(new THREE.InstancedMesh(geometry, material, 1));
-      return warm(probe);
-    }).then(() => {
-      if (entry.failed || !entry.parts) return;
-      entry.ready = true;
-    }).catch((e) => { console.warn('model', id, e); entry.failed = true; });
+          const geometry = mergeGeometries(geos); geos.forEach(g => g.dispose());
+          return { geometry, material: weathered(modelPhotoMaterial(mat, id)) };
+        });
+        return entry.parts;
+      }, priority))
+      .then(async (parts) => {
+        if (entry.failed || !parts) return;
+        // Upload textures 1-2 per frame before compiling shaders or revealing meshes.
+        await queueTextureUploads(collectTextures(parts), priority);
+        // Compile main + shadow/depth variants asynchronously (and noShadow variant for -lod).
+        const probe = new THREE.Group();
+        if (entry.noShadow) probe.userData.noShadow = true;
+        for (const { geometry, material } of parts) probe.add(new THREE.InstancedMesh(geometry, material, 1));
+        await warm(probe, { batchSize: 1, priority: priority >= 2 ? 3 : 0 });
+        if (entry.failed || !entry.parts) return;
+        entry.ready = true;
+      })
+      .catch((e) => { console.warn('model', id, e); entry.failed = true; });
     return null;
+  }
+  /** Returns the model if loaded, else starts loading it and returns null. */
+  get(id) {
+    return this.prepare(id, 3);
   }
 }
 
@@ -124,6 +142,7 @@ class Instanced {
       m.count = 0;
       m.visible = false;
       m.raycast = () => {};
+      if (model.noShadow) m.userData.noShadow = true;
       applyShadowFlags(m);
       parent.add(m);
       return m;
@@ -174,7 +193,7 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 // ---------------------------------------------------------------- props layer
 export class PropsLayer {
-  constructor(meta, terrain, houses, shared, { heroR = 300, boatR = 2500, heroCap = 40, boatCap = 160, boatEvery = 1 } = {}) {
+  constructor(meta, terrain, houses, shared, { heroR = 300, boatR = 2500, heroCap = 40, boatCap = 160, boatEvery = 1, touristLod = null } = {}) {
     this.meta = meta;
     this.terrain = terrain;
     this.houses = houses;
@@ -184,6 +203,7 @@ export class PropsLayer {
     this.heroCap = heroCap;
     this.boatCap = boatCap;
     this.boatEvery = boatEvery;
+    this.touristLod = touristLod;
     this.boatFrame = 0;
     this.boatsCleared = true;
     this.lib = new Library();
@@ -225,37 +245,37 @@ export class PropsLayer {
     const ex = this.meta.vert_exag;
     for (const L of list) {
       if (L.asset?.chamVillage) {
-        this.placeLayers.push(new ChamVillage(this.group, this.lib, Instanced, this.meta, L.asset.chamVillage));
+        this.placeLayers.push(new ChamVillage(this.group, this.lib, Instanced, this.meta, L.asset.chamVillage, this.touristLod));
         continue; // Exact house masks belong to the Ehsan hero; no regional clearing.
       }
       if (L.asset?.bungVillage) {
         if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
         if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
-        this.placeLayers.push(new BungVillage(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.bungVillage));
+        this.placeLayers.push(new BungVillage(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.bungVillage, this.touristLod));
         continue; // Exact per-house masks retire only the replaced Cham bank footprints.
       }
       if (L.asset?.khmerPagodas) {
         if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
         if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
-        this.placeLayers.push(new KhmerPagodas(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.khmerPagodas));
+        this.placeLayers.push(new KhmerPagodas(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.khmerPagodas, this.touristLod));
         continue; // Exact per-compound masks retire only footprints inside verified Khmer pagoda compounds.
       }
       if (L.asset?.khmerPagodaRef) continue; // Search-only index entry for an individual named Khmer pagoda.
       if (L.asset?.templeKit) {
         if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
         if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
-        this.placeLayers.push(new TempleKit(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.templeKit));
+        this.placeLayers.push(new TempleKit(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.templeKit, this.touristLod));
         continue; // Exact per-compound masks retire only footprints under authored temples, churches, mosques & Cao Dai.
       }
       if (L.asset?.templeKitRef) continue; // Search-only index entry for an individual named temple/church/mosque/Cao Dai.
       if (L.asset?.riverPlace) {
         if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
         if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
-        this.placeLayers.push(new RiverPlace(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.riverPlace));
+        this.placeLayers.push(new RiverPlace(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.riverPlace, this.touristLod));
         continue; // River tourist places (Châu Đốc rafts, Long Xuyên floating market, Cù Lao Ông Hổ memorial).
       }
       if (L.asset?.lakeLife) {
-        this.placeLayers.push(new BungLakeLife(this.group, this.lib, Instanced, this.terrain, L.asset.lakeLife));
+        this.placeLayers.push(new BungLakeLife(this.group, this.lib, Instanced, this.terrain, L.asset.lakeLife, this.touristLod));
         continue; // Distributed static instances; no anchor mesh or house clearing.
       }
       // Tourist export metadata is produced with the models, avoiding a second size table.
@@ -443,6 +463,54 @@ export class PropsLayer {
     }
   }
 
+  /** Prefetch & prepare landmarks, place layers, and boats expected at a flight destination ahead of arrival. */
+  prefetch(pos, priority = 3) {
+    if (!pos) return;
+    const tl = this.touristLod, ns = tl?.near ?? 1, xs = tl?.max ?? 1;
+    for (const L of this.landmarks) {
+      const spec = LANDMARK[L.id], d = Math.hypot(L.x - pos.x, L.z - pos.z, pos.y - L.matrix.elements[13]);
+      const p = d < 1500 ? priority + 2 : priority;   // hero landmarks right at the destination prepare ahead of secondary props
+      if (!spec.lod) {
+        if (d <= 5000 * xs) this.lib.prepare(L.id, p);
+        continue;
+      }
+      const want = spec.mid ? touristLOD(L.id, spec, d, null, tl) : d > 5000 * xs ? null : d < (spec.nearR || 800) * ns ? L.id : spec.lod;
+      if (want) this.lib.prepare(want, p);
+      // Warm far fallback at lower priority only if arriving close to a multi-LOD landmark
+      if (want && want !== spec.lod && spec.lod && d < (spec.maxR || 7000) * xs) this.lib.prepare(spec.lod, Math.max(1, priority - 2));
+    }
+    for (const layer of this.placeLayers) layer.prefetch?.(pos, priority);
+    if (this.group.visible && this.heroR > 0 && this.heroCap > 0 && pos.y < this.heroR + 400) {
+      for (const id of Object.keys(HOUSE)) this.lib.prepare(id, Math.max(1, priority - 2));
+    }
+    if (this.boatGroup.visible && pos.y < this.boatR + 500) {
+      const R = this.boatR;
+      for (let i = 0; i < this.lines.length; i++) {
+        const [x0, x1, z0, z1] = this.lines[i].box;
+        const dx = Math.max(x0 - pos.x, 0, pos.x - x1), dz = Math.max(z0 - pos.z, 0, pos.z - z1);
+        if (dx * dx + dz * dz <= R * R) {
+          for (const id of Object.keys(BOAT)) this.lib.prepare(id, Math.max(1, priority - 2));
+          break;
+        }
+      }
+    }
+  }
+
+  /** Idle background prefetch of the closest un-prepared landmark within 5 km of the camera. */
+  prefetchNearby(pos) {
+    if (!pos || pos.y > 8000) return;
+    const tl = this.touristLod;
+    let best = null, bestD = 5000;
+    for (const L of this.landmarks) {
+      const spec = LANDMARK[L.id];
+      const d = Math.hypot(L.x - pos.x, L.z - pos.z);
+      if (d >= bestD) continue;
+      const want = spec.mid ? touristLOD(L.id, spec, Math.min(d, (spec.nearR || 360) * 0.8), null, tl) : L.id;
+      if (want && !this.lib.models.has(want)) { best = want; bestD = d; }
+    }
+    if (best) this.lib.prepare(best, 0);
+  }
+
   update(camera, fastMoving = false) {
     const p = camera.position;
     for (const layer of this.placeLayers) layer.update(camera);
@@ -453,21 +521,23 @@ export class PropsLayer {
   updateHouses(camera, p, fastMoving = false) {
     // detailed houses: re-pick when the camera has moved or every ~half second (skipped at high altitude or fast flyover)
     this.frame = (this.frame || 0) + 1;
-    if (!fastMoving && p.y < this.heroR + 400 && (!this.lastPick || this.lastPick.distanceTo(p) > 20 || this.frame % 30 === 0)) {
+    if (this.heroR > 0 && this.heroCap > 0 && !fastMoving && p.y < this.heroR + 400 && (!this.lastPick || this.lastPick.distanceTo(p) > 20 || this.frame % 30 === 0)) {
       this.pickHouses(camera);
       this.lastPick ||= new THREE.Vector3();
       this.lastPick.copy(p);
     }
+    const tl = this.touristLod, ns = tl?.near ?? 1, ms = tl?.mid ?? 1, xs = tl?.max ?? 1;
     for (const L of this.landmarks) {
       const spec = LANDMARK[L.id], d = Math.hypot(L.x - p.x, L.z - p.z, p.y - L.matrix.elements[13]);
       if (!spec.lod) {
-        if (L.shown || d > 5000) continue;
+        if (L.shown || d > 5000 * xs) continue;
         const it = this.instancer(L.id, 1);
         if (it) { it.set([L.matrix]); L.shown = true; }
         continue;
       }
       // Hysteresis avoids repeated swaps near the LOD boundary; hidden versions draw zero instances.
-      const want = spec.mid ? touristLOD(L.id, spec, d, L.active) : d > 5000 ? null : d < (spec.nearR || 800) ? L.id : d > (spec.farR || 1000) ? spec.lod : (L.active || spec.lod);
+      const want = spec.mid ? touristLOD(L.id, spec, d, L.active, tl)
+        : d > 5000 * xs ? null : d < (spec.nearR || 800) * ns ? L.id : d > (spec.farR || 1000) * ms ? spec.lod : (L.active || spec.lod);
       if (want === L.active) continue;
       const it = want && this.instancer(want, 1);
       if (want && !it) continue;   // keep the old silhouette while the next GLB loads

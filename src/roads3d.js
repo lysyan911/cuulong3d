@@ -277,7 +277,7 @@ export class Road3DLayer {
     const strip = (A, B) => { for (let k = 0; k < A.length - 1; k++) idx.push(A[k], B[k], B[k + 1], A[k], B[k + 1], A[k + 1]); };
 
     for (let c = T.first; c < T.first + T.count; c++) {
-      if ((c - T.first) % 10 === 9) yield;
+      if ((c - T.first) & 1) yield;
       const np = D.npts[c], s0 = D.starts[c];
       const cl = D.cls[c], fl = D.flags[c], surf = D.surface[c];
       const hw = D.width[c] / 8, bridge = fl & BRIDGE, town = fl & TOWN;

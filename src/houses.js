@@ -555,13 +555,15 @@ function houseMaterial(lod, uniforms) {
 // ---------------------------------------------------------------- layer
 export class HouseLayer extends GroupLayer {
   /** maxDistance: far models are hidden beyond it; nearR: detailed models within it (m from the camera). */
-  constructor(meta, maxDistance, nearR = 1800, terrain = null) {
+  constructor(meta, maxDistance, nearR = 1800, terrain = null, { roofKitR = KIT_R, lowTier = false } = {}) {
     super('buildings', meta);
     this.maxDistance = maxDistance;
+    this.lowTier = lowTier;
     this.terrain = terrain;
     this.rejectedWater = 0;
     this.jobs = new Map();                     // tile -> steps: detailed tiles being built (update)
     this.nearR = nearR;
+    this.roofKitR = roofKitR;
     this.nStyles = meta.house_styles.length;
     this.nTiles = meta.house_tiles;
     this.span = meta.group * meta.grid_res_m;
@@ -914,16 +916,32 @@ export class HouseLayer extends GroupLayer {
     return matched;
   }
 
+  /** Start stepping near-house tile build for a flight destination ahead of arrival. */
+  prefetch(pos) {
+    if (!pos) return;
+    const half = this.tileM / 2, reach = this.nearR + 50;
+    for (const T of this.tiles) {
+      if (T.meshes || T.warming || this.jobs.has(T)) continue;
+      const dx = Math.max(Math.abs(pos.x - T.cx) - half, 0), dz = Math.max(Math.abs(pos.z - T.cz) - half, 0);
+      const dy = pos.y > T.yMax ? pos.y - T.yMax : pos.y < T.yMin ? T.yMin - pos.y : 0;
+      if (Math.hypot(dx, dy, dz) < reach + this.tileM * 0.1) {
+        T.prefetch = true;
+        this.jobs.set(T, this.buildTileSteps(T));
+      }
+    }
+  }
+
   update(camera, fastMoving = false) {
     this.frame++;
     const p = camera.position, half = this.tileM / 2, reach = this.nearR + 50;
     if (!this.jobs.size && !this.warmingCount && p.distanceToSquared(this.lastCam) < 4 && this.frame % 30 !== 0) return;
     this.lastCam.copy(p);
+    const farMax = this.lowTier && p.y < 250 ? Math.min(this.maxDistance, 1400 + p.y * 6) : this.maxDistance;
     for (const T of this.tiles) {
       const dx = Math.max(Math.abs(p.x - T.cx) - half, 0), dz = Math.max(Math.abs(p.z - T.cz) - half, 0);
       const dy = p.y > T.yMax ? p.y - T.yMax : p.y < T.yMin ? T.yMin - p.y : 0;
       const dist = Math.hypot(dx, dy, dz);
-      T.far.visible = dist < this.maxDistance;
+      T.far.visible = dist < farMax;
       const near = dist < reach + this.tileM * 0.1;
       T.dist = dist;
       if (near) {
@@ -940,12 +958,12 @@ export class HouseLayer extends GroupLayer {
           const c = cg.userData.sphere.center, r = cg.userData.sphere.radius;
           const d = Math.hypot(c.x - p.x, c.z - p.z, Math.max(p.y - T.yMax, 0));
           cg.visible = d < reach + r;
-          if (cg.userData.kit) cg.userData.kit.visible = d < KIT_R + r;
+          if (cg.userData.kit) cg.userData.kit.visible = d < this.roofKitR + r;
           if (cg.userData.kitNear) for (const sg of cg.userData.kitNear) {
             const sc = sg.userData.sphere.center;
             sg.visible = Math.hypot(sc.x - p.x, sc.z - p.z, Math.max(p.y - T.yMax, 0)) < this.buildingKit.uniforms.uKitNear.value + sg.userData.sphere.radius;
           }
-          cg.userData.far.visible = d > this.nearR - r && d < this.maxDistance + r;
+          cg.userData.far.visible = d > this.nearR - r && d < farMax + r;
         }
         T.used = this.frame;
       } else if (T.meshes) {
@@ -953,23 +971,24 @@ export class HouseLayer extends GroupLayer {
         if (T.meshes.parent) this.group.remove(T.meshes);   // keep cached off-scene so updateMatrixWorld/traversals skip it
       }
     }
-    // run the tile builds ~2.5 ms per frame, nearest first (paused during high-speed flyovers)
-    if (!fastMoving && this.jobs.size) {
+    // run the tile builds ~2.5 ms per frame, nearest first (during fast flyovers, advance only prefetched destination tiles)
+    if (this.jobs.size) {
       const deadline = performance.now() + 2.5;
-      for (const [T, steps] of [...this.jobs].sort((a, b) => a[0].dist - b[0].dist)) {
-        if (T.dist > reach * 2) { this.jobs.delete(T); continue; }
+      for (const [T, steps] of [...this.jobs].sort((a, b) => (a[0].prefetch ? -1 : 0) - (b[0].prefetch ? -1 : 0) || a[0].dist - b[0].dist)) {
+        if (fastMoving && !T.prefetch) continue;
+        if (!T.prefetch && T.dist > reach * 2) { this.jobs.delete(T); continue; }
         let r;
         while (performance.now() < deadline && !(r = steps.next()).done);
         if (r && r.done) {
-          this.jobs.delete(T); T.meshes.visible = false; T.warming = true; this.warmingCount++;
-          warm(T.meshes).then(() => { T.warming = false; this.warmingCount--; this.lastCam.set(Infinity, Infinity, Infinity); });     // shown once its shaders are ready
+          this.jobs.delete(T); T.prefetch = false; T.meshes.visible = false; T.warming = true; this.warmingCount++;
+          warm(T.meshes, { priority: 3 }).then(() => { T.warming = false; this.warmingCount--; this.lastCam.set(Infinity, Infinity, Infinity); });     // shown once its shaders are ready
         }
         if (performance.now() >= deadline) break;
       }
     }
-    if (this.built > this.maxBuilt) {                       // free the least recently used tiles
+    if (this.built > this.maxBuilt) {                       // free at most 1 least-recently-used tile per frame (avoids 9-15 ms GC/GL burst)
       const old = this.tiles.filter((T) => T.meshes && T.used < this.frame).sort((a, b) => a.used - b.used);
-      for (const T of old.slice(0, this.built - this.maxBuilt)) this.disposeTile(T);
+      if (old.length) this.disposeTile(old[0]);
     }
   }
 }

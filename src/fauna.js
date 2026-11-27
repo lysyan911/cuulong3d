@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {fieldStage,fieldPatch,blockLayout,FIELD} from './surface.js';
 import {patchCloudShadow,cloudUniforms} from './render/atmosphere.js';
+import {loadImageBitmapTexture,queueTextureUploads} from './render/prepare.js';
 import {FaunaEffects} from './fauna-effects.js';
 // Field stage on the CPU (surface.js twin of the terrain shader). It can differ from the GPU by ~0.009, so animals
 // keep a margin from the stage boundaries instead of reading the GPU back (a synchronous readback costs 10-20 ms,
@@ -70,7 +71,7 @@ export class FaunaLayer {
   async load(){
     const url=file=>this.assetBase+file+(this.preview?'?review='+this.cacheToken:'');
     const [index,kit]=await Promise.all([this.preview?Promise.resolve(null):this.loadIndex(),fetch(url('kit.json')).then(r=>r.json())]);this.kit=kit;if(!this.preview)this.fieldClassifier=CPU_FIELDS;const loader=new GLTFLoader();
-    if(kit.atlas){this.atlas=await new THREE.TextureLoader().loadAsync(url(kit.atlas.file));this.atlas.colorSpace=THREE.SRGBColorSpace;this.atlas.anisotropy=2;this.atlas.flipY=false;}
+    if(kit.atlas){this.atlas=await loadImageBitmapTexture(url(kit.atlas.file),{flipY:false,colorSpace:THREE.SRGBColorSpace,anisotropy:2});await queueTextureUploads([this.atlas],1);}
     // Sequential species, parallel mesh/VAT fetch within a species: bounded peak loading memory.
     for(const a of kit.assets){
       const [gltf,pos,norm]=await Promise.all([loader.loadAsync(url(a.file)),vat('',url(a.position),a.width,a.height),vat('',url(a.normal),a.width,a.height)]);

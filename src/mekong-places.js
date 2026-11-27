@@ -59,7 +59,7 @@ export class MekongPlacesLayer{
     }
     // Standard opaque meshes need only this shared shader variant warmed once.
     const first=this.models.values().next().value;
-    if(first){const probes=new THREE.Group(),near=new THREE.Mesh(first.geometry,this.material),bulk=new THREE.Mesh(first.geometry,this.material);bulk.userData.noShadow=true;probes.add(near,bulk);await warm(probes);}
+    if(first){const probes=new THREE.Group(),near=new THREE.Mesh(first.geometry,this.material),bulk=new THREE.Mesh(first.geometry,this.material);bulk.userData.noShadow=true;probes.add(near,bulk);await warm(probes,{batchSize:1,priority:0});}
     if(!this.dead)this.ready=true;
   }
   *deform(r,lod,centre){

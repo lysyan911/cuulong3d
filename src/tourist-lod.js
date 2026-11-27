@@ -1,7 +1,10 @@
 // Three authored levels, with a small dead band to keep boundary crossings quiet.
-export function touristLOD(id, spec, distance, active) {
-  if (distance > (spec.maxR || 7000)) return null;
-  const near = spec.nearR || 360, mid = spec.midR || 1300, margin = spec.lodMargin || 45;
+// Optional low-tier scale tightens switch radii on phones/weak PCs; mid/high pass null (unchanged).
+export function touristLOD(id, spec, distance, active, scale = null) {
+  const ns = scale?.near ?? 1, ms = scale?.mid ?? 1, xs = scale?.max ?? 1;
+  if (distance > (spec.maxR || 7000) * xs) return null;
+  const near = (spec.nearR || 360) * ns, mid = (spec.midR || 1300) * ms;
+  const margin = (spec.lodMargin || 45) * Math.min(ns, ms);
   if (active === id && distance < near + margin) return id;
   if (active === spec.mid && distance >= near - margin && distance < mid + margin) return spec.mid;
   if (active === spec.lod && distance >= mid - margin) return spec.lod;

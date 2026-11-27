@@ -6,6 +6,7 @@
 // So one instanced draw per model per block. Height never stretches. Plaster and tin take each house's own colours.
 import * as THREE from 'three';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
+import { loadImageBitmapTexture, queueTextureUploads } from './render/prepare.js';
 import { signAtlas } from './signs.js';
 
 const BASE = 'models/kit/';
@@ -207,19 +208,19 @@ export class BuildingKit {
   async load(surface = null) {
     this.surface = surface;
     const kit = await fetch(BASE + 'kit.json').then((r) => r.json());
-    const atlas = new THREE.TextureLoader().load(BASE + kit.atlas.file);
-    atlas.colorSpace = THREE.SRGBColorSpace;
-    atlas.flipY = false;
-    atlas.anisotropy = 4;
+    const atlas = await loadImageBitmapTexture(BASE + kit.atlas.file, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 4 });
     this.matNear = kitMaterial('KIT_NEAR', this.uniforms, atlas);
     this.matFar = kitMaterial('KIT_FAR', this.uniforms, atlas);
-    await Promise.all(kit.models.map(async (m, i) => {
-      const range = m.stretch_range, maxD = range.depth[1] * 1.15;
-      const [near, far] = await Promise.all([readGlb(BASE + m.near.file), readGlb(BASE + m.far.file)]);
-      this.models[i] = { id: m.id, type: m.type, ref: m.reference, range, xs: m.stretchable_axes.includes('x'),
-                         near: reflowGeometry(near, maxD), far: reflowGeometry(far, maxD) };
-      this.byId[m.id] = i;
-    }));
+    await Promise.all([
+      queueTextureUploads([atlas], 1),
+      ...kit.models.map(async (m, i) => {
+        const range = m.stretch_range, maxD = range.depth[1] * 1.15;
+        const [near, far] = await Promise.all([readGlb(BASE + m.near.file), readGlb(BASE + m.far.file)]);
+        this.models[i] = { id: m.id, type: m.type, ref: m.reference, range, xs: m.stretchable_axes.includes('x'),
+                           near: reflowGeometry(near, maxD), far: reflowGeometry(far, maxD) };
+        this.byId[m.id] = i;
+      }),
+    ]);
     this.ready = true;
   }
 

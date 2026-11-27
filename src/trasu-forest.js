@@ -5,6 +5,7 @@ import { hash, nearestPath } from './wetland-map.js';
 import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { warm } from './render/warmup.js';
+import { queueTextureUploads } from './render/prepare.js';
 
 const NEAR=110,MID=650,PLANTS=125;
 const MAX_CANAL_TRIANGLES=295000,MAX_AIR_TRIANGLES=1100000;
@@ -49,9 +50,11 @@ export class TraSuForest {
     this.kit=kit;gltf.scene.traverse(o=>{if(o.isMesh)this.models.set(o.name,o.geometry);});
     const first=gltf.scene.children.find(o=>o.isMesh);this.material=forestMaterial(first.material.map,this.layer.shared.uTime);
     this.material.map.anisotropy=4;
+    await queueTextureUploads([this.material.map], 2);
     for(const m of kit.models) {
       const far=['mid','far','bird-far'].includes(m.kind),capacity=m.kind==='near'?800:m.kind==='mid'?14000:m.kind==='far'?60000:3000;
       const mesh=new THREE.InstancedMesh(this.models.get(m.id),this.material,capacity);mesh.name=m.id;mesh.count=0;mesh.visible=false;
+      mesh.setColorAt(0,color.setRGB(1,1,1));     // allocate instanceColor before warm() so USE_INSTANCING_COLOR compiles upfront
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.raycast=()=>{};
       if(far)mesh.userData.noShadow=true;
       (['near','mid','far'].includes(m.kind)?this.treeGroup:this.detail).add(mesh);
@@ -110,16 +113,26 @@ export class TraSuForest {
   }
   add(id,p,scaleY=p.scale) {
     const pool=this.pools.get(id);if(!pool||pool.count===pool.capacity||this.triangles+pool.meta.triangles>this.budget)return false;
-    dummy.position.set(p.x,p.y??this.map.level-.10,p.z);dummy.rotation.set(0,p.angle,0);dummy.scale.set(p.scale,scaleY,p.scale);dummy.updateMatrix();
-    pool.mesh.setMatrixAt(pool.count,dummy.matrix);const t=p.tint??1;color.setRGB(t,t,t);pool.mesh.setColorAt(pool.count,color);
-    pool.count++;this.triangles+=pool.meta.triangles;return true;
+    const idx=pool.count,arr=pool.mesh.instanceMatrix.array,o=idx<<4;
+    const sx=p.scale,c=Math.cos(p.angle)*sx,s=Math.sin(p.angle)*sx;
+    arr[o]=c;arr[o+1]=0;arr[o+2]=-s;arr[o+3]=0;
+    arr[o+4]=0;arr[o+5]=scaleY;arr[o+6]=0;arr[o+7]=0;
+    arr[o+8]=s;arr[o+9]=0;arr[o+10]=c;arr[o+11]=0;
+    arr[o+12]=p.x;arr[o+13]=p.y??this.map.level-.10;arr[o+14]=p.z;arr[o+15]=1;
+    const t=p.tint??1,ca=pool.mesh.instanceColor.array,co=idx*3;
+    ca[co]=t;ca[co+1]=t;ca[co+2]=t;
+    pool.count=idx+1;this.triangles+=pool.meta.triangles;return true;
   }
   update(camera) {
     if(!this.ready)return;
-    const local=camera.position.clone().sub(this.layer.group.position),direction=camera.getWorldDirection(new THREE.Vector3());
-    const projection=camera.projectionMatrix.elements.join(',');
-    if(local.distanceToSquared(this.last)<9 && direction.dot(this.lastDirection)>.9995 && projection===this.lastProjection)return;
-    this.lastProjection=projection;
+    const local=this._local||(this._local=new THREE.Vector3());
+    const direction=this._dir||(this._dir=new THREE.Vector3());
+    local.copy(camera.position).sub(this.layer.group.position);
+    camera.getWorldDirection(direction);
+    const pm=camera.projectionMatrix.elements;
+    const projSig=`${pm[0].toFixed(4)},${pm[5].toFixed(4)},${pm[10].toFixed(4)}`;
+    if(local.distanceToSquared(this.last)<9 && direction.dot(this.lastDirection)>.9995 && projSig===this.lastProjection)return;
+    this.lastProjection=projSig;
     this.last.copy(local);this.lastDirection.copy(direction);
     this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.matrix);
     const immersive=local.y<this.map.level+80,nearRadius=this.layer.mobile?80:NEAR;
@@ -128,27 +141,45 @@ export class TraSuForest {
     const near=[],mid=[],far=[];
     // Coarse bins avoid scanning the whole wetland while paddling along a canal.
     const candidates=immersive?[]:this.trees;
-    if(immersive)for(let z=Math.floor((local.z-MID-25)/80);z<=Math.floor((local.z+MID+25)/80);z++)for(let x=Math.floor((local.x-MID-25)/80);x<=Math.floor((local.x+MID+25)/80);x++)candidates.push(...(this.treeBins.get(`${x},${z}`)||[]));
+    if(immersive)for(let z=Math.floor((local.z-MID-25)/80);z<=Math.floor((local.z+MID+25)/80);z++)for(let x=Math.floor((local.x-MID-25)/80);x<=Math.floor((local.x+MID+25)/80);x++){const b=this.treeBins.get(`${x},${z}`);if(b)for(let k=0;k<b.length;k++)candidates.push(b[k]);}
     const heights=[7.2,14.5,13.5,12.8,15.5,17];
-    for(const p of candidates) {
-      if(!this.visible(p,heights[p.form]*p.scale*.5,13*p.scale))continue;
-      const distance=Math.hypot(p.x-local.x,p.z-local.z,Math.max(0,local.y-this.map.level-12));
-      if(distance<nearRadius)near.push([p,distance]);else if(distance<MID)mid.push([p,distance]);else if(!immersive)far.push([p,distance]);
+    const dy=Math.max(0,local.y-this.map.level-12),dy2=dy*dy,near2=nearRadius*nearRadius,mid2=MID*MID;
+    const cx0=this.map.centre[0],cz0=this.map.centre[1],lvl=this.map.level,sph=this.sphere,fr=this.frustum;
+    for(let i=0;i<candidates.length;i++) {
+      const p=candidates[i];
+      sph.center.set(cx0+p.x,lvl+heights[p.form]*p.scale*.5,cz0+p.z);sph.radius=13*p.scale;
+      if(!fr.intersectsSphere(sph))continue;
+      const dx=p.x-local.x,dz=p.z-local.z,d2=dx*dx+dz*dz+dy2;
+      if(d2<near2){p._d2=d2;near.push(p);}
+      else if(d2<mid2){p._d2=d2;mid.push(p);}
+      else if(!immersive)far.push(p);
     }
-    near.sort((a,b)=>a[1]-b[1]);mid.sort((a,b)=>a[1]-b[1]);
-    for(const [p] of near)this.add(`tram-near-${p.form}`,p);
+    near.sort((a,b)=>a._d2-b._d2);mid.sort((a,b)=>a._d2-b._d2);
+    for(let i=0;i<near.length;i++)this.add(`tram-near-${near[i].form}`,near[i]);
     // Reserve space for local wildlife and shore plants before filling the distant trees.
-    for(const p of this.birds) {
-      const d=Math.hypot(p.x-local.x,p.z-local.z,p.y-local.y);if(d>(immersive?900:5000)||!this.visible(p,.5,1.5))continue;
-      this.add(d<110?p.id:p.white?'bird-far-white':'bird-far-dark',p);
+    const birdMax2=(immersive?900:5000)**2;
+    for(let i=0;i<this.birds.length;i++) {
+      const p=this.birds[i],dx=p.x-local.x,dz=p.z-local.z,bdy=p.y-local.y,d2=dx*dx+dz*dz+bdy*bdy;
+      if(d2>birdMax2)continue;
+      sph.center.set(cx0+p.x,p.y+.5,cz0+p.z);sph.radius=1.5;
+      if(!fr.intersectsSphere(sph))continue;
+      this.add(d2<12100?p.id:p.white?'bird-far-white':'bird-far-dark',p);
     }
-    if(immersive)for(const p of this.plants)if(Math.hypot(p.x-local.x,p.z-local.z)<PLANTS && this.visible(p,.6,2))this.add(p.id,p);
-    for(const [p] of mid)this.add(`tram-mid-${p.form===2?1:p.form===3?2:0}`,p,p.scale*heights[p.form]/14);
-    for(const [p] of far)this.add(`tram-far-${p.form%3}`,p,p.scale*heights[p.form]/14);
+    if(immersive){
+      const pl2=PLANTS*PLANTS;
+      for(let i=0;i<this.plants.length;i++){
+        const p=this.plants[i],dx=p.x-local.x,dz=p.z-local.z;
+        if(dx*dx+dz*dz>=pl2)continue;
+        sph.center.set(cx0+p.x,p.y+.6,cz0+p.z);sph.radius=2;
+        if(fr.intersectsSphere(sph))this.add(p.id,p);
+      }
+    }
+    for(let i=0;i<mid.length;i++){const p=mid[i];this.add(`tram-mid-${p.form===2?1:p.form===3?2:0}`,p,p.scale*heights[p.form]/14);}
+    for(let i=0;i<far.length;i++){const p=far[i];this.add(`tram-far-${p.form%3}`,p,p.scale*heights[p.form]/14);}
     let calls=0;
     for(const pool of this.pools.values()) {
-      const m=pool.mesh;m.count=pool.count;m.visible=pool.count>0;
-      if(m.visible){calls++;m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();}
+      const m=pool.mesh;m.count=pool.count;m.visible=pool.count>0;m.frustumCulled=false;
+      if(m.visible){calls++;m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;}
     }
     this.layer.nearMeshes=[...this.pools.values()].filter(p=>p.meta.kind==='near').map(p=>p.mesh);
     this.stats={triangles:this.triangles,calls,near:near.length,mid:mid.length,far:far.length,trees:this.trees.length,

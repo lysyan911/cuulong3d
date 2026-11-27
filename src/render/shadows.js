@@ -45,7 +45,7 @@ export class SunShadows {
     }
   }
 
-  update(camera, target, scene, flying = false) {
+  update(camera, target, scene, flying = false, frameIdx = null) {
     if (!this.enabled) return;
     if (this.needsAssign || ++this.frame % 120 === 0) { this.assign(scene); this.needsAssign = false; }
     const d = camera.position.distanceTo(target);
@@ -76,9 +76,10 @@ export class SunShadows {
     cam.near = 9000 - S - 1600; cam.far = 9000 + S + 300;
     this.sun.shadow.bias = -(0.03 + texel * 0.4) / (cam.far - cam.near);
     cam.updateProjectionMatrix();
-    // redraw when moved (throttled to every 2nd frame while flying, immediate on settle); otherwise every 4th frame
+    // redraw when moved (odd frames while flying so reflection's even frames never collide; immediate on settle); otherwise every 4th frame
+    const fIdx = frameIdx ?? this.frame;
     const moved = c.x !== this.last.x || c.y !== this.last.y || c.z !== this.last.z || S !== this.last.w;
-    if (justSettled || (moved && (!flying || this.frame % 2 === 0)) || this.frame % 4 === 0) this.sun.shadow.needsUpdate = true;
+    if (justSettled || (moved && (!flying || (fIdx & 1) === 1)) || (!flying && this.frame % 4 === 0)) this.sun.shadow.needsUpdate = true;
     this.last.set(c.x, c.y, c.z, S);
   }
 

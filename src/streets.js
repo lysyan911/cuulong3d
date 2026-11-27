@@ -185,12 +185,13 @@ const BUS_COLOURS = [[0.85, 0.42, 0.1], [0.86, 0.86, 0.85], [0.15, 0.45, 0.3], [
 const BIKE_PAINT = [[0.62, 0.08, 0.07], [0.07, 0.07, 0.08], [0.7, 0.7, 0.72], [0.12, 0.22, 0.55], [0.85, 0.85, 0.85], [0.35, 0.36, 0.38]];
 
 export class StreetFurniture {
-  constructor(trees, { traffic = true } = {}) {
+  constructor(trees, { traffic = true, showR = SHOW_R } = {}) {
     this.traffic = traffic;                                // phones: no traffic
+    this.showR = showR;
     this.trees = trees;
     this.models = models();
-    this.material = material();
-    this.mats = { [SHOW_R]: this.material, [CAR_R]: material(CAR_R), [RIDER_R]: material(RIDER_R) };
+    this.material = material(showR);
+    this.mats = { [showR]: this.material, [CAR_R]: material(CAR_R), [RIDER_R]: material(RIDER_R) };
     this.wireMat = new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, opacity: 0.85 });
     // cables are 1 px lines: past ~100 m a town's bundles merged into thick black ribbons across the view, so they fade
     // out between 45 and 180 m (a real cable that far is thinner than a pixel and reads as a faint line, if at all)
@@ -438,7 +439,7 @@ export class StreetFurniture {
       cg.userData.occBox = new THREE.Box3(new THREE.Vector3(c.x - m, c.y0 - 2, c.z - m), new THREE.Vector3(c.x + m, c.y1 + 20, c.z + m));
       const subs = {};                                     // traffic: own groups, hidden sooner
       for (const k of Object.keys(c.M)) {
-        const mesh = new THREE.InstancedMesh(this.models[k], this.mats[RANGE[k] || SHOW_R], c.M[k].length);
+        const mesh = new THREE.InstancedMesh(this.models[k], this.mats[RANGE[k] || this.showR], c.M[k].length);
         mesh.matrixAutoUpdate = false;
         c.M[k].forEach((m, i) => mesh.setMatrixAt(i, m));
         if (c.C[k]) c.C[k].forEach((col, i) => mesh.setColorAt(i, new THREE.Color(...col)));
@@ -472,10 +473,11 @@ export class StreetFurniture {
 
   /** Show only the cells near the viewer (call every frame or so). */
   update(g, p) {
+    const maxR = this.showR + CELL * 0.7;
     for (const cg of g.children) {
       const c = cg.userData.cell.center;
       const d = Math.hypot(c.x - p.x, c.z - p.z, Math.max(p.y - c.y, 0));
-      cg.visible = d < SHOW_R + CELL * 0.7;
+      cg.visible = d < maxR;
       if (cg.visible) for (const sg of cg.userData.subs) sg.visible = d < sg.userData.range + CELL * 0.7;
     }
   }

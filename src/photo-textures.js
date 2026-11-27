@@ -7,14 +7,36 @@ export const photoInventory = { images: 0, mipBytes: 0, files: [] };
 export function photoTexture(file, { linear = false, repeat = false } = {}) {
   const key = `${file}:${linear}:${repeat}`;
   if (cache.has(key)) return cache.get(key);
-  const texture = loader.load(`textures/${file}`, () => {
-    photoInventory.images++;
-    photoInventory.mipBytes += texture.image.width * texture.image.height * 4 * 4 / 3;
-    photoInventory.files.push(file);
-  }, undefined, e => console.warn('CC0 photo texture unavailable', file, e));
-  texture.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-  texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  texture.anisotropy = 4;
+  const url = `textures/${file}`;
+  let texture;
+  if (typeof createImageBitmap === 'function') {
+    texture = new THREE.Texture();
+    texture.flipY = false;
+    texture.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.anisotropy = 4;
+    texture.userData.readyPromise = fetch(url)
+      .then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); })
+      .then((blob) => createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+      .then((bmp) => {
+        texture.image = bmp;
+        texture.needsUpdate = true;
+        photoInventory.images++;
+        photoInventory.mipBytes += bmp.width * bmp.height * 4 * 4 / 3;
+        photoInventory.files.push(file);
+        return texture;
+      })
+      .catch((e) => { console.warn('CC0 photo texture unavailable', file, e); });
+  } else {
+    texture = loader.load(url, () => {
+      photoInventory.images++;
+      photoInventory.mipBytes += texture.image.width * texture.image.height * 4 * 4 / 3;
+      photoInventory.files.push(file);
+    }, undefined, e => console.warn('CC0 photo texture unavailable', file, e));
+    texture.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+    texture.wrapS = texture.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    texture.anisotropy = 4;
+  }
   cache.set(key, texture);
   return texture;
 }

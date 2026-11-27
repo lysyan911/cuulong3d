@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
+import { warm } from './render/warmup.js';
+import { loadImageBitmapTexture, queueTextureUploads } from './render/prepare.js';
 
 const CELL = 200, RANGE = 450, NEAR = 140, MAX_CALLS = 16, MAX_TRIANGLES = 25000;
 const BASE = 'models/road-furniture/';
@@ -24,8 +26,8 @@ export class RoadFurnitureLayer {
     ]);
     if (data.version !== 1 || kit.version !== 1) throw Error('Unsupported road furniture format');
     if (data.centre_utm.some((v,i) => Math.abs(v-this.meta.centre_utm[i]) > .01)) throw Error('Road furniture map centre mismatch');
-    const atlas = await new THREE.TextureLoader().loadAsync(`${BASE}${kit.atlas.file}`);
-    atlas.colorSpace = THREE.SRGBColorSpace; atlas.flipY = false; atlas.anisotropy = 2;
+    const atlas = await loadImageBitmapTexture(`${BASE}${kit.atlas.file}`, { flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 2 });
+    await queueTextureUploads([atlas], 1);
     this.material = new THREE.MeshStandardMaterial({ map: atlas, roughness: .78, metalness: 0, side: THREE.DoubleSide });
     this.material.onBeforeCompile = sh => {
       sh.vertexShader = sh.vertexShader
@@ -54,6 +56,18 @@ export class RoadFurnitureLayer {
       const key = `${Math.floor(row.x/CELL)}_${Math.floor(row.north/CELL)}`;
       if (!this.cells.has(key)) this.cells.set(key, []);
       this.cells.get(key).push(row);
+    }
+    const first = this.models.values().next().value;
+    if (first) {
+      const geo = first.geometry.clone();
+      geo.setAttribute('rfRect', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
+      geo.setAttribute('rfPostBlue', new THREE.InstancedBufferAttribute(new Float32Array(1), 1));
+      const probes = new THREE.Group();
+      const nearP = new THREE.InstancedMesh(geo, this.material, 1);
+      const farP = new THREE.InstancedMesh(geo, this.material, 1); farP.userData.noShadow = true;
+      probes.add(nearP, farP);
+      await warm(probes, { batchSize: 1, priority: 0 });
+      geo.dispose();
     }
     this.stats.textureBytes = kit.atlas.rgba_mip_bytes; this.kit = kit; this.ready = true;
   }

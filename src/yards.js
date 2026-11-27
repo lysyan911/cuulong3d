@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
+import { warm } from './render/warmup.js';
+import { queueTextureUploads } from './render/prepare.js';
 
 const CELL = 100, RANGE = 230, WEED_RANGE = 150;
 const MAX_CALLS = 40, MAX_TRIANGLES = 300000, MAX_CELLS = 24;
@@ -46,7 +48,8 @@ export class YardLayer {
     mat.onBeforeCompile = sh => patchCloudShadow(sh, cloudUniforms());
     mat.customProgramCacheKey = () => 'cuulong-cloud-std-v1';
     this.material = mat;
-    if (mat.map) mat.map.anisotropy = 2;
+    if (mat.map) { mat.map.anisotropy = 2; await queueTextureUploads([mat.map], 1); }
+    if (this.models.length) await warm(new THREE.InstancedMesh(this.models[0].geometry, this.material, 1), { batchSize: 1, priority: 0 });
     this.ready = true;
   }
 

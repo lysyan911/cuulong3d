@@ -356,11 +356,15 @@ export class TreeLayer {
     this.mid = midModel();
     const res = meta.grid_res_m, span = meta.group * res;
     this.tileM = meta.tile * res;
+    const terrainMax = new Map();
+    for (const tt of terrain.tiles || []) terrainMax.set(`${tt.gx}_${tt.gy}_${tt.tx - tt.gx * 7}_${tt.ty - tt.gy * 7}`, tt.hmax * meta.vert_exag);
     this.tiles = (meta.tree_tiles || []).map(([gx, gy, tx, ty]) => {
       const x0 = -meta.width_m / 2 + (gx * meta.group + 0.5) * res + tx * this.tileM;
       const y0 = meta.height_m / 2 - (gy * meta.group + 0.5) * res - ty * this.tileM;   // north edge
-      return { key: `${gx}_${gy}_${tx}_${ty}`, x0, y0, cx: x0 + this.tileM / 2, cz: -(y0 - this.tileM / 2),
-               ground: terrain.heightAt(x0 + this.tileM / 2, y0 - this.tileM / 2) * meta.vert_exag,
+      const key = `${gx}_${gy}_${tx}_${ty}`;
+      const ground = terrain.heightAt(x0 + this.tileM / 2, y0 - this.tileM / 2) * meta.vert_exag;
+      return { key, x0, y0, cx: x0 + this.tileM / 2, cz: -(y0 - this.tileM / 2),
+               ground, yMax: Math.max(ground, terrainMax.get(key) || 0),
                state: 0, px: null, midMesh: null, chunks: null, used: 0 };
     });
     void span;
@@ -602,6 +606,7 @@ export class TreeLayer {
     const cx = recs.reduce((a, r) => a + r[0], 0) / recs.length, cz = recs.reduce((a, r) => a + r[2], 0) / recs.length;
     const R = Math.max(...recs.map((r) => Math.hypot(r[0] - cx, r[2] - cz))) + 30;
     const sphere = new THREE.Sphere(new THREE.Vector3(cx, recs[0][1], cz), R);
+    g.userData.cullSphere = sphere;
     const T = { cx, ground: recs[0][1], cz };
     this.treeChunk(g, SPECIES.map((_, sp) => recs.filter(q => q[7] === sp)), T, sphere);
     this.closePosition.set(Infinity, Infinity, Infinity);
@@ -636,7 +641,7 @@ export class TreeLayer {
     const want = [];
     for (const T of this.tiles) {
       const dx = Math.max(Math.abs(p.x - T.cx) - half, 0), dz = Math.max(Math.abs(p.z - T.cz) - half, 0);
-      const d = Math.hypot(dx, dz, Math.max(p.y - T.ground - 60, 0));
+      const d = Math.hypot(dx, dz, Math.max(p.y - T.yMax - 60, 0));
       if (d < farR + 200) {
         T.used = this.frame;
         if (T.state === 0 && !fastMoving) want.push([d, T]);
@@ -653,7 +658,7 @@ export class TreeLayer {
           for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CH; cx++) {
             const ccx = T.x0 + (cx + 0.5) * cm, ccz = -(T.y0 - (cy + 0.5) * cm), key = cy * CH + cx;
             const ddx = Math.max(Math.abs(p.x - ccx) - cm / 2, 0), ddz = Math.max(Math.abs(p.z - ccz) - cm / 2, 0);
-            const cd = Math.hypot(ddx, ddz, Math.max(p.y - T.ground - 60, 0));
+            const cd = Math.hypot(ddx, ddz, Math.max(p.y - T.yMax - 60, 0));
             const inReach = nearR > 0 && d < nearR + 50 && cd < nearR + 50;
             const jobKey = `${T.key}:${key}`;
             let g = T.chunks.get(key);

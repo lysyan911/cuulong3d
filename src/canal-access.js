@@ -92,7 +92,7 @@ export class CanalAccessLayer {
       this.supportMesh.name = 'wet-rear-post-extensions'; this.supportMesh.count = 0; this.supportMesh.raycast = () => {};
       this.supportMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.supportMesh.castShadow = true; this.supportMesh.receiveShadow = true; this.supportGroup.add(this.supportMesh);
-      await warm(this.supportMesh);
+      await warm(this.supportMesh, { batchSize: 1, priority: 0 });
     }
     if (!anchors.length) { if (!this.dead) this.ready = true; return; }
     const gltf = await new GLTFLoader().loadAsync(this.modelsUrl+kit.file), parts = [];
@@ -126,7 +126,7 @@ export class CanalAccessLayer {
       const key = `${Math.floor(a.x/CELL)}_${Math.floor(a.north/CELL)}`;
       if (!this.cells.has(key)) this.cells.set(key,[]); this.cells.get(key).push(a);
     }
-    await warm(this.mesh);
+    await warm(this.mesh, { batchSize: 1, priority: 0 });
     if (!this.dead) this.ready = true;
   }
 

@@ -49,9 +49,9 @@ function flowerSpike() {
 }
 
 export class WaterLife {
-  constructor(meta, terrain, props, { mobile = false, time, range = null } = {}) {
+  constructor(meta, terrain, props, { mobile = false, time, range = null, cap = null } = {}) {
     this.meta = meta; this.terrain = terrain; this.surface = terrain.surface; this.props = props;
-    this.R = range ?? (mobile ? 140 : 260); this.cap = mobile ? 800 : 4500;   // (rosettes, 42 triangles each)
+    this.R = range ?? (mobile ? 140 : 260); this.cap = cap ?? (mobile ? 800 : 4500);   // (rosettes, 42 triangles each)
     this.cells = new Map(); this.key = '';
     this.group = new THREE.Group(); this.group.name = 'waterlife';
     const sway = { uTime: time };

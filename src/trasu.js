@@ -7,6 +7,7 @@ import { TraSuForest } from './trasu-forest.js';
 import { GLOBALS } from './render/globals.js';
 import { skyUniforms, patchCloudShadow, SKY_GLSL } from './render/atmosphere.js';
 import { photoTexture, photoMaps, metricUVs } from './photo-textures.js';
+import { loadImageBitmapTexture, queueTextureUploads, collectTextures } from './render/prepare.js';
 
 const UP=new THREE.Vector3(0,1,0);
 function cylinder(a,b,r0,r1,segs=5) {
@@ -154,14 +155,15 @@ export class TraSuLayer {
             trasuBirds:{target:V(-242,m.level+13.0,204),pos:V(-217,m.level+16.0,237)}};
   }
   async build(local) {
-    const m=this.map,[l,t,r,b]=m.data.bounds,texture=await new THREE.TextureLoader().loadAsync('data/trasu-cover.png');
-    texture.colorSpace=THREE.NoColorSpace;texture.anisotropy=4;
+    const m=this.map,[l,t,r,b]=m.data.bounds;
+    const texture=await loadImageBitmapTexture('data/trasu-cover.png',{flipY:true,colorSpace:THREE.NoColorSpace,anisotropy:4});
     const water=new THREE.Mesh(new THREE.PlaneGeometry(r-l,b-t),waterMaterial(texture,m,this.shared.uTime));
     water.rotation.x=-Math.PI/2;water.position.set((l+r)/2,m.level+.025,(t+b)/2);water.userData.noShadow=true;water.receiveShadow=true;this.content.add(water);
-    this.forest=new TraSuForest(this);await this.forest.load();
     this.buildBoardwalk();
     const proto=sampan();
     for(let i=0;i<9;i++){const boat=proto.clone();this.boats.push({mesh:boat,phase:i===0?.483:(i+.3)/10,moored:i===0,dir:i%2?-1:1});this.boatGroup.add(boat);}
+    await queueTextureUploads([texture,photoTexture('wetland/duckweed-color.webp',{repeat:true}),...collectTextures(this.content)],2);
+    this.forest=new TraSuForest(this);await this.forest.load();
     this.built=true;
   }
   buildBoardwalk() {
