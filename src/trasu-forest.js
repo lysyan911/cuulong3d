@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { hash, nearestPath } from './wetland-map.js';
 import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
+import { warm } from './render/warmup.js';
 
 const NEAR=110,MID=650,PLANTS=125;
 const MAX_CANAL_TRIANGLES=295000,MAX_AIR_TRIANGLES=1100000;
@@ -56,12 +57,13 @@ export class TraSuForest {
       (['near','mid','far'].includes(m.kind)?this.treeGroup:this.detail).add(mesh);
       this.pools.set(m.id,{mesh,meta:m,capacity,count:0});
     }
-    this.trees=this.map.generateTrees(this.layer.mobile?15:11);this.layer.records=this.trees;
+    this.trees=await this.map.generateTreesAsync(this.layer.mobile?15:11);this.layer.records=this.trees;
     this.treeBins=new Map();
     for(const p of this.trees) {
       const key=`${Math.floor(p.x/80)},${Math.floor(p.z/80)}`;if(!this.treeBins.has(key))this.treeBins.set(key,[]);this.treeBins.get(key).push(p);
     }
-    this.makeEcology();
+    await this.makeEcology();
+    await warm(this.layer.content);
     const perch=this.birds.filter(p=>p.id==='egret-perched' && Math.hypot(p.x+240,p.z-210)<70).sort((a,b)=>b.y-a.y)[0];
     if(perch) {
       const v=this.layer.views.trasuBirds,c=this.map.centre;
@@ -69,12 +71,15 @@ export class TraSuForest {
       v.pos.set(c[0]+perch.x+5,perch.y+3.5,c[1]+perch.z+7);
     }
     this.ready=true;
+    if(this.layer.lastCamera)this.update(this.layer.lastCamera);
   }
-  makeEcology() {
+  async makeEcology() {
     this.birds=[];this.plants=[];
     const walk=[{points:this.map.data.boardwalk,width:2.2}];
     const nearMeta=this.kit.models.filter(m=>m.kind==='near');
+    let sliceT=performance.now();
     for(let i=0;i<this.trees.length;i++) {
+      if((i&1023)===1023 && performance.now()-sliceT>6){await new Promise(res=>setTimeout(res,0));sliceT=performance.now();}
       const p=this.trees[i],colony=Math.hypot(p.x+240,p.z-210)<95;
       if(p.form && hash(i,90)<(colony?.20:.026)) {
         const perch=nearMeta[p.form].perches[i%2],c=Math.cos(p.angle),s=Math.sin(p.angle);

@@ -6,26 +6,46 @@
 // are loaded on demand and the least recently used ones are released (GPU memory on integrated graphics).
 import * as THREE from 'three';
 import { patchTerrainMaterial } from './shaders.js';
-import { MapTable } from './render/maptable.js';
+import { MapTable, MAP_GLSL } from './render/maptable.js';
+import { skyUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { editUniforms, applyEdits } from './terrain-edits.js';
 import { splitShoreSteps } from './shore.js';
 import { REFLECT_ALWAYS } from './render/reflection.js';
+import { applyShadowFlags, warm } from './render/warmup.js';
+
+// Lightweight overview material used only for the first few seconds while the full terrain shader compiles in parallel.
+function patchBootTerrain(material, waterMask, shared) {
+  material.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { uMask: { value: waterMask } }, shared.mapTable || {}, skyUniforms());
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos; varying vec2 vGroupUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroupUv = uv; vWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos; varying vec2 vGroupUv; uniform sampler2D uMask;\n${MAP_GLSL}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec2 P = vec2(vWPos.x, -vWPos.z);
+        float waterF = smoothstep(0.38, 0.62, texture2D(uMask, vGroupUv).r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, vec3(0.08, 0.14, 0.17), 0.45), waterF);
+        float mapOut = uMapMode * mtOutside(P);
+        if (mapOut > 0.001) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, oldMap(P, max(length(fwidth(P)), 1e-3)), mapOut);
+        }`);
+    patchCloudShadow(sh, skyUniforms());
+    sh.fragmentShader = sh.fragmentShader.replace('float cloudShade = cloudShadow(cloudWP);',
+      'float cloudShade = mix(cloudShadow(cloudWP), 1.0, mapOut * 0.85);');
+  };
+  material.customProgramCacheKey = () => 'cuulong-terrain-boot-v1';
+}
 
 const MAX_LOD = 4;
-const REBUILDS_PER_FRAME = 10;
+const REBUILDS_PER_FRAME = 4;
 const DETAIL_LOD = 1;            // tiles at LOD <= this use 10 m detail textures
 const HILL_RANGE = 40;           // metres of relief that make a tile a "hill tile" (finer mesh)
 const HILL_STEP = [1 / 3, 2 / 3, 1, 2, 4];   // hill tile vertex spacing per LOD, in 60 m cells (20 m close up)
-const BUILD_MS = 10;             // terrain rebuild budget per frame
+const BUILD_MS = 4;              // terrain rebuild budget per frame
 const MERGE_LOD = 3;             // tiles this coarse are drawn merged per texture group (one draw instead of up to 49)
-const SLICE_MS = 3;              // the detailed (LOD 0) tiles are built in steps, this long per frame (no hitch)
+const SLICE_MS = 2.5;            // the detailed (LOD 0) tiles are built in steps, this long per frame (no hitch)
 
-// Catmull-Rom weights: C1-smooth and passes through the samples (keeps peaks)
-function crw(t, w) {
-  const t2 = t * t, t3 = t2 * t;
-  w[0] = (-t3 + 2 * t2 - t) / 2; w[1] = (3 * t3 - 5 * t2 + 2) / 2; w[2] = (-3 * t3 + 4 * t2 + t) / 2; w[3] = (t3 - t2) / 2;
-}
-const WU = new Float64Array(4), WV = new Float64Array(4);
 // value noise for fine roughness (deterministic, so houses and trees sit on the same ground)
 function hash2(x, y) { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 function vnoise(x, y) {
@@ -36,41 +56,70 @@ function vnoise(x, y) {
 const smooth01 = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
 // signed distance (m) from (x, y) to a polygon [[x, y], ...]: negative inside
 function polyDist(P, x, y) {
-  let d = Infinity, inside = false;
-  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-    const [ax, ay] = P[j], [bx, by] = P[i];
+  let d2 = Infinity, inside = false;
+  const n = P.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const pj = P[j], pi = P[i];
+    const ax = pj[0], ay = pj[1], bx = pi[0], by = pi[1];
     if ((by > y) !== (ay > y) && x < (ax - bx) * (y - by) / (ay - by) + bx) inside = !inside;
-    const dx = bx - ax, dy = by - ay, t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
-    d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t));
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const ex = x - ax - dx * t, ey = y - ay - dy * t, dist2 = ex * ex + ey * ey;
+    if (dist2 < d2) d2 = dist2;
   }
+  const d = Math.sqrt(d2);
   return inside ? -d : d;
 }
 // value of per-vertex numbers V along polygon P at its edge nearest to (x, y)
 function polyEdgeValue(P, V, x, y) {
-  let best = Infinity, v = V[0];
-  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-    const [ax, ay] = P[j], [bx, by] = P[i], dx = bx - ax, dy = by - ay;
-    const t = Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
-    const d = Math.hypot(x - ax - dx * t, y - ay - dy * t);
-    if (d < best) { best = d; v = V[j] + (V[i] - V[j]) * t; }
+  let best2 = Infinity, v = V[0];
+  const n = P.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const pj = P[j], pi = P[i];
+    const ax = pj[0], ay = pj[1], bx = pi[0], by = pi[1], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+    if (t < 0) t = 0; else if (t > 1) t = 1;
+    const ex = x - ax - dx * t, ey = y - ay - dy * t, dist2 = ex * ex + ey * ey;
+    if (dist2 < best2) { best2 = dist2; v = V[j] + (V[i] - V[j]) * t; }
   }
   return v;
 }
 
 export class Terrain {
-  constructor(meta, heights, textures, shared, { dataUrl, maxDetail = 10, anisotropy = 4, imagery = null, surface = null } = {}) {
+  constructor(meta, heights, textures, shared, { dataUrl, maxDetail = 10, anisotropy = 4, imagery = null, surface = null, minLod = 0, buildMs = BUILD_MS } = {}) {
     this.meta = meta;
     this.surface = surface;
+    this.minLod = minLod;
+    this.buildMs = buildMs;
+    this.sliceMs = Math.min(SLICE_MS, buildMs);
+    this.rowYieldMask = buildMs <= 2.5 ? 1 : 3;
     this.h = heights;                         // Float32Array, metres, row 0 = north
     this.R = meta.rows;
     this.C = meta.cols;
     this.res = meta.grid_res_m;
+    this.invRes = 1 / this.res;
     this.ex = meta.vert_exag;
+    this.invEx = 1 / this.ex;
     this.T = meta.tile;
+    this.invT = 1 / this.T;
     this.G = meta.group;
     this.W = meta.width_m;
     this.H = meta.height_m;
+    this.halfW = this.W * 0.5;
+    this.halfH = this.H * 0.5;
+    this.ntx = Math.ceil((this.C - 1) / this.T);
+    this.nty = Math.ceil((this.R - 1) / this.T);
     this.lodBias = 0;
+    this.mergeDirty = true;
+    this.lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
+    this.lastLodBias = -99;
+    this.detailLoading = false;
+    this.patchGrid = null;
+    this.bankGrid = null;
+    this.lakeGrid = null;
+    this.levelledLakeGrid = null;
+    this._lastWater = 0;
     this.shared = shared;
     this.waterTex = textures.water;           // (setPatches may redraw tourist lakes into them)
     this.dataUrl = dataUrl;
@@ -98,13 +147,20 @@ export class Terrain {
 
     // one material per texture group (same shader program, different textures)
     this.materials = [];
+    this.bootMaterials = [];
+    this.fullReady = false;
     for (let gy = 0; gy < meta.groups[1]; gy++) {
       this.materials[gy] = [];
+      this.bootMaterials[gy] = [];
       for (let gx = 0; gx < meta.groups[0]; gx++) {
         const m = new THREE.MeshStandardMaterial({ map: textures.sat[gy][gx], roughness: 0.95, metalness: 0,
                                                    side: THREE.DoubleSide });
         patchTerrainMaterial(m, textures.water[gy][gx], shared, { texelM: 20, crop: textures.crop?.[gy]?.[gx] });
         this.materials[gy][gx] = m;
+        const bm = new THREE.MeshStandardMaterial({ map: textures.sat[gy][gx], roughness: 0.95, metalness: 0,
+                                                    side: THREE.DoubleSide });
+        patchBootTerrain(bm, textures.water[gy][gx], shared);
+        this.bootMaterials[gy][gx] = bm;
       }
     }
 
@@ -120,14 +176,51 @@ export class Terrain {
           const v = this.h[i * this.C + j]; hmax = Math.max(hmax, v); hsum += v; n++;
         }
         const center = new THREE.Vector3(this.wx((j0 + j1) / 2), (hsum / n) * this.ex, this.wz((i0 + i1) / 2));
-        const mesh = new THREE.Mesh(undefined, [this.materials[gy][gx], this.bankMaterial]);
+        const base = this.bootMaterials[gy][gx];
+        const mesh = new THREE.Mesh(undefined, [base, this.bankMaterial]);
         mesh.matrixAutoUpdate = false;
         mesh.visible = false;
         this.group.add(mesh);
-        this.tiles.push({ tx, ty, j0, j1, i0, i1, gx, gy, center, hmax, lod: -1, mesh, base: this.materials[gy][gx], hill: false,
+        this.tiles.push({ tx, ty, j0, j1, i0, i1, gx, gy, center, hmax, lod: -1, mesh, base, hill: false,
                           baseWater: textures.water[gy][gx], crop: textures.crop?.[gy]?.[gx] });
       }
     }
+  }
+
+  /** Swap all tiles & merged groups from lightweight boot materials to the full terrain shader. */
+  activateFullMaterials() {
+    if (this.fullReady) return;
+    this.fullReady = true;
+    for (const t of this.tiles) {
+      const full = this.materials[t.gy][t.gx];
+      const wasBase = t.mesh.material[0] === t.base;
+      t.base = full;
+      if (wasBase) t.mesh.material[0] = full;
+    }
+    if (this.byGroup) {
+      for (const G of this.byGroup.values()) {
+        if (G.mesh && G.tiles.length) G.mesh.material = G.tiles[0].base;
+      }
+    }
+    for (const row of this.bootMaterials) for (const bm of row) bm.dispose();
+    this.bootMaterials = [];
+    this.lastCam.set(Infinity, Infinity, Infinity);
+    this.mergeDirty = true;
+  }
+
+  /** Compile the full terrain shader asynchronously in the background, then swap all tiles & merged groups onto it. */
+  async warmFullShader() {
+    if (this.fullReady) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+    g.setIndex([0, 1, 2]);
+    const probe = new THREE.Mesh(g, this.materials[0][0]);
+    probe.name = 'terrain';
+    await warm(probe, { depth: false });
+    g.dispose();
+    this.activateFullMaterials();
   }
 
   // grid index -> world
@@ -167,32 +260,42 @@ export class Terrain {
 
   /** Terrain height (metres, unexaggerated) at scene coords (x east, y north): bicubic 60 m, or the 30 m hill DEM. */
   heightAtRaw(x, y) {
-    const fj = (x + this.W / 2) / this.res - 0.5, fi = (this.H / 2 - y) / this.res - 0.5;
-    const tx = Math.floor(fj / this.T), ty = Math.floor(fi / this.T);
-    const w = this.reliefAt && tx >= 0 && ty >= 0 && tx < this.ntx ? this.reliefAt[ty * this.ntx + tx] : null;
+    const fj = (x + this.halfW) * this.invRes - 0.5, fi = (this.halfH - y) * this.invRes - 0.5;
+    const tx = Math.floor(fj * this.invT), ty = Math.floor(fi * this.invT);
+    const w = this.reliefAt && tx >= 0 && ty >= 0 && tx < this.ntx && ty < this.nty ? this.reliefAt[ty * this.ntx + tx] : null;
     if (!w) return this.gridBicubic(fi, fj);
     // blend towards the 60 m grid near tile sides that have no 30 m neighbour
     const tm = this.T * this.res, lx = (fj - w.tx * this.T) * this.res, ly = (fi - w.ty * this.T) * this.res;
     let k = 1;
-    if (w.open[0]) k = Math.min(k, smooth01(0, 240, lx));
-    if (w.open[1]) k = Math.min(k, smooth01(0, 240, tm - lx));
-    if (w.open[2]) k = Math.min(k, smooth01(0, 240, ly));
-    if (w.open[3]) k = Math.min(k, smooth01(0, 240, tm - ly));
-    const fr = (this.H / 2 - y) / 30 - 0.5 - w.r0, fc = (x + this.W / 2) / 30 - 0.5 - w.c0;
+    const open = w.open;
+    if (open[0] && lx < 240) k = Math.min(k, smooth01(0, 240, lx));
+    if (open[1] && tm - lx < 240) k = Math.min(k, smooth01(0, 240, tm - lx));
+    if (open[2] && ly < 240) k = Math.min(k, smooth01(0, 240, ly));
+    if (open[3] && tm - ly < 240) k = Math.min(k, smooth01(0, 240, tm - ly));
+    const fr = (this.halfH - y) * (1 / 30) - 0.5 - w.r0, fc = (x + this.halfW) * (1 / 30) - 0.5 - w.c0;
     const H = w.h, cols = w.cols;
-    const i = Math.min(Math.max(Math.floor(fr), 1), w.rows - 3), j = Math.min(Math.max(Math.floor(fc), 1), cols - 3);
-    crw(fc - j, WU); crw(fr - i, WV);
-    let h = 0;
-    for (let a = 0; a < 4; a++) {
-      const o = (i - 1 + a) * cols + j;
-      h += WV[a] * (WU[0] * H[o - 1] + WU[1] * H[o] + WU[2] * H[o + 1] + WU[3] * H[o + 2]);
-    }
+    let i = Math.floor(fr), j = Math.floor(fc);
+    if (i < 1) i = 1; else if (i > w.rows - 3) i = w.rows - 3;
+    if (j < 1) j = 1; else if (j > cols - 3) j = cols - 3;
+    const tu = fc - j, tu2 = tu * tu, tu3 = tu2 * tu;
+    const wu0 = (-tu3 + 2 * tu2 - tu) * 0.5, wu1 = (3 * tu3 - 5 * tu2 + 2) * 0.5;
+    const wu2 = (-3 * tu3 + 4 * tu2 + tu) * 0.5, wu3 = (tu3 - tu2) * 0.5;
+    const tv = fr - i, tv2 = tv * tv, tv3 = tv2 * tv;
+    const wv0 = (-tv3 + 2 * tv2 - tv) * 0.5, wv1 = (3 * tv3 - 5 * tv2 + 2) * 0.5;
+    const wv2 = (-3 * tv3 + 4 * tv2 + tv) * 0.5, wv3 = (tv3 - tv2) * 0.5;
+    const o1 = i * cols + j, o0 = o1 - cols, o2 = o1 + cols, o3 = o2 + cols;
+    let h = wv0 * (wu0 * H[o0 - 1] + wu1 * H[o0] + wu2 * H[o0 + 1] + wu3 * H[o0 + 2])
+          + wv1 * (wu0 * H[o1 - 1] + wu1 * H[o1] + wu2 * H[o1 + 1] + wu3 * H[o1 + 2])
+          + wv2 * (wu0 * H[o2 - 1] + wu1 * H[o2] + wu2 * H[o2 + 1] + wu3 * H[o2 + 2])
+          + wv3 * (wu0 * H[o3 - 1] + wu1 * H[o3] + wu2 * H[o3 + 1] + wu3 * H[o3 + 2]);
     if (w.hill) {
       // fine roughness on steep ground only (gullies, rock steps): +-1.8 m, 15-45 m wavelengths
-      const o = i * cols + j;
-      const g = Math.hypot(H[o + 1] - H[o - 1], H[o + cols] - H[o - cols]) / 60;
-      const steep = smooth01(0.08, 0.4, g);
-      if (steep > 0) h += steep * 1.8 * ((vnoise(x / 41, y / 41) - 0.5) * 1.3 + (vnoise(x / 16 + 7.3, y / 16) - 0.5) * 0.7);
+      const gx_ = H[o1 + 1] - H[o1 - 1], gy_ = H[o2] - H[o0];
+      const g = Math.sqrt(gx_ * gx_ + gy_ * gy_) * (1 / 60);
+      if (g > 0.08) {
+        const steep = smooth01(0.08, 0.4, g);
+        h += steep * 1.8 * ((vnoise(x * (1 / 41), y * (1 / 41)) - 0.5) * 1.3 + (vnoise(x * (1 / 16) + 7.3, y * (1 / 16)) - 0.5) * 0.7);
+      }
     }
     return k >= 1 ? h : this.gridBicubic(fi, fj) * (1 - k) + h * k;
   }
@@ -200,20 +303,54 @@ export class Terrain {
   gridBicubic(fi, fj) {
     const C = this.C, R = this.R, A = this.h;
     const i = Math.floor(fi), j = Math.floor(fj);
-    crw(fj - j, WU); crw(fi - i, WV);
-    let h = 0;
-    for (let a = 0; a < 4; a++) {
-      const r = Math.min(Math.max(i - 1 + a, 0), R - 1) * C;
-      for (let b = 0; b < 4; b++) h += WV[a] * WU[b] * A[r + Math.min(Math.max(j - 1 + b, 0), C - 1)];
+    const tu = fj - j, tu2 = tu * tu, tu3 = tu2 * tu;
+    const wu0 = (-tu3 + 2 * tu2 - tu) * 0.5, wu1 = (3 * tu3 - 5 * tu2 + 2) * 0.5;
+    const wu2 = (-3 * tu3 + 4 * tu2 + tu) * 0.5, wu3 = (tu3 - tu2) * 0.5;
+    const tv = fi - i, tv2 = tv * tv, tv3 = tv2 * tv;
+    const wv0 = (-tv3 + 2 * tv2 - tv) * 0.5, wv1 = (3 * tv3 - 5 * tv2 + 2) * 0.5;
+    const wv2 = (-3 * tv3 + 4 * tv2 + tv) * 0.5, wv3 = (tv3 - tv2) * 0.5;
+    if (i >= 1 && i < R - 2 && j >= 1 && j < C - 2) {
+      const o1 = i * C + j, o0 = o1 - C, o2 = o1 + C, o3 = o2 + C;
+      return wv0 * (wu0 * A[o0 - 1] + wu1 * A[o0] + wu2 * A[o0 + 1] + wu3 * A[o0 + 2])
+           + wv1 * (wu0 * A[o1 - 1] + wu1 * A[o1] + wu2 * A[o1 + 1] + wu3 * A[o1 + 2])
+           + wv2 * (wu0 * A[o2 - 1] + wu1 * A[o2] + wu2 * A[o2 + 1] + wu3 * A[o2 + 2])
+           + wv3 * (wu0 * A[o3 - 1] + wu1 * A[o3] + wu2 * A[o3 + 1] + wu3 * A[o3 + 2]);
     }
-    return h;
+    const c0 = j - 1 < 0 ? 0 : j - 1 >= C ? C - 1 : j - 1;
+    const c1 = j < 0 ? 0 : j >= C ? C - 1 : j;
+    const c2 = j + 1 < 0 ? 0 : j + 1 >= C ? C - 1 : j + 1;
+    const c3 = j + 2 < 0 ? 0 : j + 2 >= C ? C - 1 : j + 2;
+    const r0 = (i - 1 < 0 ? 0 : i - 1 >= R ? R - 1 : i - 1) * C;
+    const r1 = (i < 0 ? 0 : i >= R ? R - 1 : i) * C;
+    const r2 = (i + 1 < 0 ? 0 : i + 1 >= R ? R - 1 : i + 1) * C;
+    const r3 = (i + 2 < 0 ? 0 : i + 2 >= R ? R - 1 : i + 2) * C;
+    return wv0 * (wu0 * A[r0 + c0] + wu1 * A[r0 + c1] + wu2 * A[r0 + c2] + wu3 * A[r0 + c3])
+         + wv1 * (wu0 * A[r1 + c0] + wu1 * A[r1 + c1] + wu2 * A[r1 + c2] + wu3 * A[r1 + c3])
+         + wv2 * (wu0 * A[r2 + c0] + wu1 * A[r2 + c1] + wu2 * A[r2 + c2] + wu3 * A[r2 + c3])
+         + wv3 * (wu0 * A[r3 + c0] + wu1 * A[r3 + c1] + wu2 * A[r3 + c2] + wu3 * A[r3 + c3]);
   }
 
   heightAt(x, y) {
     const raw = this.heightAtRaw(x, y);
-    const sceneHeight = this.surface ? this.surface.sceneHeight(x, y, raw) : raw * this.ex;
-    const h = (this.wetland ? this.wetland.sceneHeight(x, y, sceneHeight) : sceneHeight) / this.ex;
-    return this.patches ? this.patched(x, y, h) : h;
+    const s = this.surface;
+    const sceneHeight = s ? s.sceneHeight(x, y, raw) : raw * this.ex;
+    const w = this.wetland;
+    let h;
+    if (w) {
+      const lx = x - w.cx, lz = -y - w.cz;
+      if (lx >= w.l && lx <= w.r && lz >= w.t && lz <= w.b) {
+        const f = w.sampleLocal(lx, lz, 0);
+        this._lastWater = f > 0.8 ? 0 : (s ? s._lastWater : 0);
+        h = (f === 0 ? sceneHeight : sceneHeight * (1 - f) + (w.level - 0.24) * f) * this.invEx;
+      } else {
+        this._lastWater = s ? s._lastWater : 0;
+        h = sceneHeight * this.invEx;
+      }
+    } else {
+      this._lastWater = s ? s._lastWater : 0;
+      h = sceneHeight * this.invEx;
+    }
+    return this.patchGrid ? this.patched(x, y, h) : h;
   }
 
   /**
@@ -296,6 +433,24 @@ export class Terrain {
       }
     }
     this.patches = list;
+    const buildGrid = (items, pad = 0) => {
+      if (!items.length) return null;
+      const grid = new Array(this.ntx * this.nty).fill(null);
+      for (const item of items) {
+        const b = item.box;
+        const tx0 = Math.max(0, Math.floor(((b[0] - pad + this.halfW) * this.invRes - 0.5) * this.invT));
+        const tx1 = Math.min(this.ntx - 1, Math.floor(((b[2] + pad + this.halfW) * this.invRes - 0.5) * this.invT));
+        const ty0 = Math.max(0, Math.floor(((this.halfH - (b[3] + pad)) * this.invRes - 0.5) * this.invT));
+        const ty1 = Math.min(this.nty - 1, Math.floor(((this.halfH - (b[1] - pad)) * this.invRes - 0.5) * this.invT));
+        for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+          const idx = ty * this.ntx + tx;
+          (grid[idx] ||= []).push(item);
+        }
+      }
+      return grid;
+    };
+    this.patchGrid = buildGrid(list);
+    this.bankGrid = buildGrid(list.filter((p) => p.pond || p.lake), 10);
     // sharp edits the 20 m mesh can't make: dry archaeological pits (cut out, own earth pit) and bare-rock polygons
     const pits = [], rocks = [];
     for (const place of data.places) {
@@ -314,17 +469,28 @@ export class Terrain {
       L.box = [Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r];
     }
     this.lakes = lakes;
+    this.lakeGrid = buildGrid(lakes);
     if (!lakes.length) return;
     const S = this.surface;
     // water level inside lakes that bring their own (the 60 m level grid can't hold a 40 m pond)
     const levelled = lakes.filter((L) => L.level != null);
+    this.levelledLakeGrid = buildGrid(levelled);
     if (S && levelled.length && !S.levelOverride) {
       const base = S.waterHeight.bind(S);
+      const grid = this.levelledLakeGrid, ntx = this.ntx, nty = this.nty;
+      const halfW = this.halfW, halfH = this.halfH, invRes = this.invRes, invT = this.invT;
       S.levelOverride = levelled;
       S.waterHeight = (x, y) => {
-        for (const L of levelled) {
-          const b = L.box;
-          if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && polyDist(L.poly, x, y) < L.reach) return L.level * this.ex;
+        const tx = Math.floor(((x + halfW) * invRes - 0.5) * invT);
+        const ty = Math.floor(((halfH - y) * invRes - 0.5) * invT);
+        if (tx >= 0 && ty >= 0 && tx < ntx && ty < nty) {
+          const cell = grid[ty * ntx + tx];
+          if (cell) {
+            for (let k = 0; k < cell.length; k++) {
+              const L = cell[k], b = L.box;
+              if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && polyDist(L.poly, x, y) < L.reach) return L.level * this.ex;
+            }
+          }
         }
         return base(x, y);
       };
@@ -381,8 +547,15 @@ export class Terrain {
 
   /** Is (x, north) inside a redrawn tourist lake (setPatches), at least `inset` m in from its outline? */
   inLake(x, y, inset = 0) {
-    for (const L of this.lakes || []) {
-      const b = L.box;
+    const grid = this.lakeGrid;
+    if (!grid) return false;
+    const tx = Math.floor(((x + this.halfW) * this.invRes - 0.5) * this.invT);
+    const ty = Math.floor(((this.halfH - y) * this.invRes - 0.5) * this.invT);
+    if (tx < 0 || ty < 0 || tx >= this.ntx || ty >= this.nty) return false;
+    const cell = grid[ty * this.ntx + tx];
+    if (!cell) return false;
+    for (let k = 0; k < cell.length; k++) {
+      const L = cell[k], b = L.box;
       if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3] && polyDist(L.poly, x, y) < -inset) return true;
     }
     return false;
@@ -391,15 +564,19 @@ export class Terrain {
   /** Height of the bank above the water at a shore: the delta default, or an authored lake bank (setPatches). */
   bankAbove(x, y) {
     const def = this.meta.surface.bank_height_m;
-    if (!this.patches) return def;
-    for (const p of this.patches) {
+    const grid = this.bankGrid;
+    if (!grid) return def;
+    const tx = Math.floor(((x + this.halfW) * this.invRes - 0.5) * this.invT);
+    const ty = Math.floor(((this.halfH - y) * this.invRes - 0.5) * this.invT);
+    if (tx < 0 || ty < 0 || tx >= this.ntx || ty >= this.nty) return def;
+    const cell = grid[ty * this.ntx + tx];
+    if (!cell) return def;
+    for (let k = 0; k < cell.length; k++) {
+      const p = cell[k], b = p.box;
       if (p.pond) {
-        const b = p.box;
         if (x >= b[0] - 10 && x <= b[2] + 10 && y >= b[1] - 10 && y <= b[3] + 10 && polyDist(p.poly, x, y) < 10) return 0.03;
         continue;
       }
-      if (!p.lake) continue;
-      const b = p.box;
       if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
       if (polyDist(p.poly, x, y) < p.margin + p.feather) return Math.min(def, Math.max(0.2, p.h - this.waterHeightAt(x, y)));
     }
@@ -407,13 +584,20 @@ export class Terrain {
   }
 
   patched(x, y, h) {
-    for (const p of this.patches) {
-      const b = p.box;
+    const grid = this.patchGrid;
+    if (!grid) return h;
+    const tx = Math.floor(((x + this.halfW) * this.invRes - 0.5) * this.invT);
+    const ty = Math.floor(((this.halfH - y) * this.invRes - 0.5) * this.invT);
+    if (tx < 0 || ty < 0 || tx >= this.ntx || ty >= this.nty) return h;
+    const cell = grid[ty * this.ntx + tx];
+    if (!cell) return h;
+    for (let k = 0; k < cell.length; k++) {
+      const p = cell[k], b = p.box;
       if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
       const d = polyDist(p.poly, x, y);
-      if (p.lake && (this.surface?.waterAt(x, y) ?? 0) >= 0.5) continue;
+      if (p.lake && (this.surface ? this.surface._lastWater : 0) >= 0.5) continue;
       if (p.pit) {
-        if (d < (p.flat || 0) || (this.surface?.waterAt(x, y) ?? 0) >= 0.5) { h = p.water; continue; }   // the water (mask drawn to it)
+        if (d < (p.flat || 0) || (this.surface ? this.surface._lastWater : 0) >= 0.5) { h = p.water; continue; }   // the water (mask drawn to it)
         if (!p.feather) continue;                         // (a pond: its banks stay as they are)
         const w = 1 - smooth01(p.margin, p.margin + p.feather, d);
         if (w > 0) h += (polyEdgeValue(p.poly, p.rim, x, y) - h) * w;
@@ -423,7 +607,7 @@ export class Terrain {
       if (w <= 0) continue;
       let t = p.h;
       if (p.a) {
-        const [ax, ay] = p.a, dx = p.b[0] - ax, dy = p.b[1] - ay;
+        const ax = p.a[0], ay = p.a[1], dx = p.b[0] - ax, dy = p.b[1] - ay;
         t += (p.h1 - p.h) * Math.min(Math.max(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0), 1);
       }
       h += (t - h) * w;
@@ -442,80 +626,109 @@ export class Terrain {
   // the tile geometry, built in steps (yield = a good place to pause until the next frame)
   *buildSteps(t, lod) {
     const s = t.hill ? HILL_STEP[lod] : lod === 0 && this.surface ? 1 / 3 : 1 << lod;
-    const ex = this.ex, res = this.res, G = this.G;
-    const cols = [], rows = [];
-    for (let q = 0; q < Math.ceil((t.j1 - t.j0) / s); q++) cols.push(t.j0 + q * s);
-    cols.push(t.j1);
-    for (let q = 0; q < Math.ceil((t.i1 - t.i0) / s); q++) rows.push(t.i0 + q * s);
-    rows.push(t.i1);
-    const nx = cols.length, ny = rows.length;
+    const ex = this.ex, res = this.res, G = this.G, invG = 1 / G;
+    const nx0 = Math.ceil((t.j1 - t.j0) / s), ny0 = Math.ceil((t.i1 - t.i0) / s);
+    const nx = nx0 + 1, ny = ny0 + 1;
+    const ex1 = new Float64Array(nx + 2), ey1 = new Float64Array(ny + 2);
+    for (let q = 0; q < nx0; q++) ex1[q + 1] = t.j0 + q * s;
+    ex1[nx] = t.j1; ex1[0] = ex1[1] - s; ex1[nx + 1] = ex1[nx] + s;
+    for (let q = 0; q < ny0; q++) ey1[q + 1] = t.i0 + q * s;
+    ey1[ny] = t.i1; ey1[0] = ey1[1] - s; ey1[ny + 1] = ey1[ny] + s;
     const nGrid = nx * ny, nSkirt = 2 * (nx + ny);
     let pos = new Float32Array((nGrid + nSkirt) * 3);
     let nor = new Float32Array((nGrid + nSkirt) * 3);
     let uv = new Float32Array((nGrid + nSkirt) * 2);
-    const confidence = new Float32Array(nGrid);
-    const gx = Math.floor(t.j0 / G), gy = Math.floor(t.i0 / G);
+    const hasSurface = !!this.surface;
+    const confidence = hasSurface ? new Float32Array(nGrid) : null;
+    const gx = Math.floor(t.j0 / G), gy = Math.floor(t.i0 / G), gxG = gx * G, gyG = gy * G;
 
     // heights once per vertex on a grid with a one-vertex ring around it (for the normals), not 5x per vertex
-    const ex1 = [cols[0] - s, ...cols, cols[nx - 1] + s], ey1 = [rows[0] - s, ...rows, rows[ny - 1] + s];
-    const HE = new Float32Array((nx + 2) * (ny + 2));
-    for (let r = 0; r < ny + 2; r++) {
-      for (let c = 0; c < nx + 2; c++) HE[r * (nx + 2) + c] = this.heightAtGrid(ey1[r], ex1[c]);
-      if ((r & 7) === 7) yield;
+    const W2 = nx + 2, H2 = ny + 2;
+    const HE = new Float32Array(W2 * H2);
+    const wxBase = -this.halfW + 0.5 * res, yNBase = this.halfH - 0.5 * res;
+    for (let r = 0; r < H2; r++) {
+      const yN = yNBase - ey1[r] * res;
+      const rowOff = r * W2;
+      const insideR = hasSurface && r >= 1 && r <= ny;
+      const cOff = (r - 1) * nx;
+      for (let c = 0; c < W2; c++) {
+        const xW = wxBase + ex1[c] * res;
+        HE[rowOff + c] = this.heightAt(xW, yN);
+        if (insideR && c >= 1 && c <= nx) confidence[cOff + (c - 1)] = this._lastWater;
+      }
+      if ((r & this.rowYieldMask) === this.rowYieldMask) yield;
     }
-    const rowOf = new Map(rows.map((v, q) => [v, q])), colOf = new Map(cols.map((v, q) => [v, q]));
-    const writeVertex = (k, i, j, drop) => {
-      const r = rowOf.get(i) + 1, c = colOf.get(j) + 1, W2 = nx + 2;
-      const h = HE[r * W2 + c];
-      pos[k * 3] = this.wx(j);
-      pos[k * 3 + 1] = h * ex - drop;
-      pos[k * 3 + 2] = this.wz(i);
-      if (k < nGrid && this.surface) confidence[k] = this.wetland && this.wetland.floodAt(pos[k * 3], -pos[k * 3 + 2]) > .8
-        ? 0 : this.surface.waterAt(pos[k * 3], -pos[k * 3 + 2]);
-      const hx = (HE[r * W2 + c + 1] - HE[r * W2 + c - 1]) / ((ex1[c + 1] - ex1[c - 1]) * res) * ex;
-      const hz = (HE[(r + 1) * W2 + c] - HE[(r - 1) * W2 + c]) / ((ey1[r + 1] - ey1[r - 1]) * res) * ex;  // +i = +z (south)
-      const l = Math.hypot(hx, 1, hz);
-      nor[k * 3] = -hx / l; nor[k * 3 + 1] = 1 / l; nor[k * 3 + 2] = -hz / l;
-      uv[k * 2] = (j - gx * G) / G;
-      uv[k * 2 + 1] = 1 - (i - gy * G) / G;
+
+    const writeVertex = (k, r1, c1, drop) => {
+      const o = r1 * W2 + c1;
+      const i = ey1[r1], j = ex1[c1];
+      const h = HE[o];
+      const k3 = k * 3, k2 = k * 2;
+      pos[k3] = wxBase + j * res;
+      pos[k3 + 1] = h * ex - drop;
+      pos[k3 + 2] = -(yNBase - i * res);
+      const hx = (HE[o + 1] - HE[o - 1]) / ((ex1[c1 + 1] - ex1[c1 - 1]) * res) * ex;
+      const hz = (HE[o + W2] - HE[o - W2]) / ((ey1[r1 + 1] - ey1[r1 - 1]) * res) * ex;  // +i = +z (south)
+      const invL = 1 / Math.sqrt(hx * hx + 1 + hz * hz);
+      nor[k3] = -hx * invL; nor[k3 + 1] = invL; nor[k3 + 2] = -hz * invL;
+      uv[k2] = (j - gxG) * invG;
+      uv[k2 + 1] = 1 - (i - gyG) * invG;
     };
 
     let k = 0;
-    for (let r = 0; r < ny; r++) {
-      for (const j of cols) writeVertex(k++, rows[r], j, 0);
-      if ((r & 15) === 15) yield;
+    for (let r = 1; r <= ny; r++) {
+      for (let c = 1; c <= nx; c++) writeVertex(k++, r, c, 0);
+      if ((r & 15) === 0) yield;
     }
-    let idx = [];
+    const surfaceTris = (nx - 1) * (ny - 1) * 6;
+    const skirtTris = (2 * (nx - 1) + 2 * (ny - 1)) * 6;
+    const totalIdx = surfaceTris + skirtTris;
+    let idx = (nGrid + nSkirt) > 65535 ? new Uint32Array(totalIdx) : new Uint16Array(totalIdx);
+    let ip = 0;
     for (let r = 0; r < ny - 1; r++) {
-      for (let c = 0; c < nx - 1; c++) {
-        const a = r * nx + c, b = a + 1, d = a + nx, e = d + 1;
-        idx.push(a, d, b, b, d, e);
+      let a = r * nx;
+      for (let c = 0; c < nx - 1; c++, a++) {
+        const b = a + 1, d = a + nx, e = d + 1;
+        idx[ip++] = a; idx[ip++] = d; idx[ip++] = b;
+        idx[ip++] = b; idx[ip++] = d; idx[ip++] = e;
       }
     }
     // skirts: duplicate each edge vertex lower down and stitch (double-sided faces)
     const drop = 20 * s * ex;
-    const edge = (list) => {
-      const start = k;
-      for (const [i, j] of list) writeVertex(k++, i, j, drop);
-      return start;
-    };
-    const top = cols.map((j, c) => [rows[0], j]), bottom = cols.map((j) => [rows[ny - 1], j]);
-    const left = rows.map((i) => [i, cols[0]]), right = rows.map((i) => [i, cols[nx - 1]]);
-    const stitch = (gridIdx, skirtStart) => {
-      for (let q = 0; q < gridIdx.length - 1; q++) {
-        const a = gridIdx[q], b = gridIdx[q + 1], c = skirtStart + q, d = skirtStart + q + 1;
-        idx.push(a, c, b, b, c, d);
-      }
-    };
-    stitch(cols.map((_, c) => c), edge(top));
-    stitch(cols.map((_, c) => (ny - 1) * nx + c), edge(bottom));
-    stitch(rows.map((_, r) => r * nx), edge(left));
-    stitch(rows.map((_, r) => r * nx + nx - 1), edge(right));
+    // top edge (r=1, c=1..nx)
+    let st = k;
+    for (let c = 1; c <= nx; c++) writeVertex(k++, 1, c, drop);
+    for (let q = 0; q < nx - 1; q++) {
+      const a = q, b = q + 1, c = st + q, d = c + 1;
+      idx[ip++] = a; idx[ip++] = c; idx[ip++] = b; idx[ip++] = b; idx[ip++] = c; idx[ip++] = d;
+    }
+    // bottom edge (r=ny, c=1..nx)
+    st = k;
+    for (let c = 1; c <= nx; c++) writeVertex(k++, ny, c, drop);
+    const botBase = (ny - 1) * nx;
+    for (let q = 0; q < nx - 1; q++) {
+      const a = botBase + q, b = a + 1, c = st + q, d = c + 1;
+      idx[ip++] = a; idx[ip++] = c; idx[ip++] = b; idx[ip++] = b; idx[ip++] = c; idx[ip++] = d;
+    }
+    // left edge (r=1..ny, c=1)
+    st = k;
+    for (let r = 1; r <= ny; r++) writeVertex(k++, r, 1, drop);
+    for (let q = 0; q < ny - 1; q++) {
+      const a = q * nx, b = a + nx, c = st + q, d = c + 1;
+      idx[ip++] = a; idx[ip++] = c; idx[ip++] = b; idx[ip++] = b; idx[ip++] = c; idx[ip++] = d;
+    }
+    // right edge (r=1..ny, c=nx)
+    st = k;
+    for (let r = 1; r <= ny; r++) writeVertex(k++, r, nx, drop);
+    for (let q = 0; q < ny - 1; q++) {
+      const a = q * nx + nx - 1, b = a + nx, c = st + q, d = c + 1;
+      idx[ip++] = a; idx[ip++] = c; idx[ip++] = b; idx[ip++] = b; idx[ip++] = c; idx[ip++] = d;
+    }
 
     let surfaceIndexCount = idx.length, bankIndexCount = 0;
-    if (this.surface && lod <= 1) {
+    if (hasSurface && lod <= 1) {
       yield;
-      const clipped = yield* splitShoreSteps(pos, nor, uv, idx, confidence, (nx - 1) * (ny - 1) * 6,
+      const clipped = yield* splitShoreSteps(pos, nor, uv, idx, confidence, surfaceTris,
         (x, y) => this.waterHeightAt(x, y),
         (x, y) => Math.max(this.heightAt(x, y) * ex, this.waterHeightAt(x, y) + this.bankAbove(x, y) * ex));
       pos = clipped.position; nor = clipped.normal; uv = clipped.uv; idx = clipped.indices;
@@ -532,24 +745,20 @@ export class Terrain {
       this.imagery.frameOf(t, this.wx(t.j0), this.wx(t.j1), this.wz(t.i0), this.wz(t.i1));
       // UTM -> Web Mercator is practically affine over one 3.84 km tile: exact at the corners, interpolated inside
       const x0 = this.wx(t.j0), x1 = this.wx(t.j1), z0 = this.wz(t.i0), z1 = this.wz(t.i1);
+      const invX = 1 / (x1 - x0), invZ = 1 / (z1 - z0);
       const c00 = this.imagery.uv1(t, x0, z0), c10 = this.imagery.uv1(t, x1, z0);
       const c01 = this.imagery.uv1(t, x0, z1), c11 = this.imagery.uv1(t, x1, z1);
-      const uv1 = new Float32Array(pos.length / 3 * 2);
-      for (let q = 0; q < pos.length / 3; q++) {
-        const u = (pos[q * 3] - x0) / (x1 - x0), v = (pos[q * 3 + 2] - z0) / (z1 - z0);
-        for (let e = 0; e < 2; e++) {
-          uv1[q * 2 + e] = (c00[e] * (1 - u) + c10[e] * u) * (1 - v) + (c01[e] * (1 - u) + c11[e] * u) * v;
-        }
+      const nVerts = pos.length / 3;
+      const uv1 = new Float32Array(nVerts * 2);
+      for (let q = 0; q < nVerts; q++) {
+        const u = (pos[q * 3] - x0) * invX, v = (pos[q * 3 + 2] - z0) * invZ;
+        const u1 = 1 - u, v1 = 1 - v;
+        uv1[q * 2] = (c00[0] * u1 + c10[0] * u) * v1 + (c01[0] * u1 + c11[0] * u) * v;
+        uv1[q * 2 + 1] = (c00[1] * u1 + c10[1] * u) * v1 + (c01[1] * u1 + c11[1] * u) * v;
       }
       g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
     }
-    yield;
-    const ia = pos.length / 3 > 65535 ? new Uint32Array(idx.length) : new Uint16Array(idx.length);
-    for (let q = 0; q < idx.length; q += 65536) {        // (a plain array would be converted in one go by setIndex)
-      ia.set(idx.slice(q, q + 65536), q);
-      if (lod <= 1 && q && (q & 262143) === 0) yield;
-    }
-    g.setIndex(new THREE.BufferAttribute(ia, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -598,45 +807,94 @@ export class Terrain {
     }
   }
 
-  update(camera) {
-    this.frame++;
+  /** Build initial overview tiles in yielded slices during loading so Frame 1 never stalls. */
+  async prebuild(camera, onProgress = null) {
     this.mapTable.update(camera);
-    let rebuilt = 0;
+    const tileWorld = this.T * this.res, cp = camera.position;
+    let sliceStart = performance.now();
+    for (let ti = 0; ti < this.tiles.length; ti++) {
+      const t = this.tiles[ti];
+      if (t.lod !== -1) continue;
+      const dx = cp.x - t.center.x, dy = cp.y - t.center.y, dz = cp.z - t.center.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      let lod = Math.floor(Math.log2(Math.max(d, 1) / (tileWorld * 1.2))) + 1 + this.lodBias - (t.hill ? 1 : 0);
+      lod = Math.min(Math.max(lod, 3), MAX_LOD);     // coarse overview mesh first; near LODs stream smoothly after
+      t.mesh.geometry = this.build(t, lod);
+      t.lod = lod;
+      t.mesh.visible = true;
+      applyShadowFlags(t.mesh, true);
+      if (performance.now() - sliceStart >= 12) {
+        if (onProgress) onProgress((ti + 1) / this.tiles.length);
+        await new Promise((r) => setTimeout(r, 0));
+        sliceStart = performance.now();
+      }
+    }
+    this.mergeDirty = true;
+    // Merge all coarse overview groups (up to 16 groups) in yielded slices so Frame 1 draws minimal calls
+    while (this.mergeDirty) {
+      this.mergeFar();
+      if (this.mergeDirty) await new Promise((r) => setTimeout(r, 0));
+    }
+    applyShadowFlags(this.group, true);
+  }
+
+  update(camera, fastMoving = false) {
+    this.frame++;
+    const cp = camera.position;
+    if (!this.fullReady && cp.y < 5000) this.activateFullMaterials();
+    if (!this.jobs.size && !this.mergeDirty && !this.detailLoading && this.lodBias === this.lastLodBias
+        && cp.distanceToSquared(this.lastCam) < 4 && this.frame % 30 !== 0) {
+      return;
+    }
+    this.lastCam.copy(cp);
+    this.lastLodBias = this.lodBias;
+    this.mapTable.update(camera);
+    let rebuilt = 0, loadingAny = false;
     const frameStart = performance.now();
     const tileWorld = this.T * this.res;
-    for (const t of this.tiles) {
-      const d = camera.position.distanceTo(t.center);
+    const minLod = this.minLod, bMs = this.buildMs, sMs = this.sliceMs;
+    for (let ti = 0; ti < this.tiles.length; ti++) {
+      const t = this.tiles[ti];
+      const dx = cp.x - t.center.x, dy = cp.y - t.center.y, dz = cp.z - t.center.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      t._dist = d;
       let lod = Math.floor(Math.log2(Math.max(d, 1) / (tileWorld * 1.2))) + 1 + this.lodBias - (t.hill ? 1 : 0);
-      lod = Math.min(Math.max(lod, 0), MAX_LOD);
-      const overBudget = performance.now() - frameStart > BUILD_MS;
-      const heavy = lod === 0 || (t.hill && lod <= 1);               // the slow builds (12-37 ms): in steps over a few frames
+      if (lod < minLod) lod = minLod; else if (lod > MAX_LOD) lod = MAX_LOD;
+      const overBudget = performance.now() - frameStart > bMs;
+      const heavy = lod <= 1 || (t.hill && lod <= 2);                // slow builds: always stepped over frames
       if (heavy && t.lod !== lod && t.lod !== -1) {
-        const job = this.jobs.get(t);
-        if (!job || job.lod !== lod) this.jobs.set(t, { lod, steps: this.buildSteps(t, lod) });
-      } else if (this.jobs.has(t) && lod !== this.jobs.get(t).lod) this.jobs.delete(t);
-      else if (lod !== t.lod && (t.lod === -1 || (rebuilt < REBUILDS_PER_FRAME && !overBudget))) {
+        if (!fastMoving) {
+          const job = this.jobs.get(t);
+          if (!job || job.lod !== lod) { this.jobs.set(t, { lod, steps: this.buildSteps(t, lod) }); this.mergeDirty = true; }
+        }
+      } else if (this.jobs.has(t) && lod !== this.jobs.get(t).lod) { this.jobs.delete(t); this.mergeDirty = true; }
+      else if (lod !== t.lod && (t.lod === -1 || (!fastMoving && rebuilt < REBUILDS_PER_FRAME && !overBudget))) {
         if (t.lod === -1 && overBudget) lod = Math.max(lod, 3);      // something cheap now, the real LOD later
         const old = t.mesh.geometry;
         t.mesh.geometry = this.build(t, lod);
         if (old) old.dispose();
         t.lod = lod;
         t.mesh.visible = true;
+        this.mergeDirty = true;
         rebuilt++;
       }
       let mat = t.base;
-      const det = t.lod <= DETAIL_LOD ? this.detailFor(t) : null;
+      const det = !fastMoving && this.fullReady && t.lod <= DETAIL_LOD ? this.detailFor(t) : null;
+      if (det && det.state === 'loading') loadingAny = true;
       const ready = !!det && det.state === 'ready';
       if (ready) mat = det.material;
-      if (t.lod === 0 && this.imagery && t.mesh.geometry.attributes.uv1) {
+      if (this.fullReady && t.lod === 0 && this.imagery && t.mesh.geometry.attributes.uv1) {
         const hi = this.imagery.materialFor(t, this.shared, ready ? det.water : t.baseWater, ready ? det.maskXf : [1, 1, 0, 0], t.crop);
-        if (hi) mat = hi;
+        if (hi) mat = hi; else loadingAny = true;
       }
-      t.mesh.material[0] = mat;
+      if (t.mesh.material[0] !== mat) { t.mesh.material[0] = mat; this.mergeDirty = true; }
     }
-    // advance the detailed-tile jobs for SLICE_MS, nearest tiles first; swap each in when it is done
-    if (this.jobs.size) {
-      const deadline = performance.now() + SLICE_MS;
-      const order = [...this.jobs.keys()].sort((a, b) => camera.position.distanceTo(a.center) - camera.position.distanceTo(b.center));
+    this.detailLoading = loadingAny;
+    // advance the detailed-tile jobs within the shared frame budget, nearest tiles first; swap each in when done
+    if (this.jobs.size && !fastMoving) {
+      const remaining = Math.max(0.6, bMs + sMs - (performance.now() - frameStart));
+      const deadline = performance.now() + Math.min(sMs, remaining);
+      const order = [...this.jobs.keys()].sort((a, b) => a._dist - b._dist);
       for (const t of order) {
         const job = this.jobs.get(t);
         let r;
@@ -646,12 +904,14 @@ export class Terrain {
           t.mesh.geometry = r.value;
           if (old) old.dispose();
           t.lod = job.lod;
+          applyShadowFlags(t.mesh, true);
           this.jobs.delete(t);
+          this.mergeDirty = true;
         }
         if (performance.now() >= deadline) break;
       }
     }
-    this.mergeFar();
+    if (this.mergeDirty) this.mergeFar();
     this.releaseDetail();
     if (this.imagery) this.imagery.release();
   }
@@ -667,7 +927,7 @@ export class Terrain {
         this.byGroup.get(k).tiles.push(t);
       }
     }
-    let rebuilt = 0;
+    let rebuilt = 0, anyStale = false;
     for (const G of this.byGroup.values()) {
       const list = G.tiles.filter((t) => t.lod >= MERGE_LOD && t.mesh.material[0] === t.base && !this.jobs.has(t) && t.mesh.geometry);
       const sig = list.map((t) => t.tx * 100000 + t.ty * 10 + t.lod).join();
@@ -700,11 +960,12 @@ export class Terrain {
             G.mesh.matrixAutoUpdate = false;
             this.group.add(G.mesh);
           } else { G.mesh.geometry.dispose(); G.mesh.geometry = geo; }
-        } else G.stale = true;                      // out of date: its tiles draw on their own this frame
+        } else { G.stale = true; anyStale = true; }        // out of date: its tiles draw on their own this frame
       }
       if (G.mesh) G.mesh.visible = !G.stale && G.lods.size > 0;
       // a tile is drawn by the merged mesh only at the level it was merged with
       for (const t of G.tiles) if (t.lod !== -1) t.mesh.visible = G.stale || G.lods.get(t) !== t.lod || t.mesh.material[0] !== t.base;
     }
+    this.mergeDirty = anyStale;
   }
 }

@@ -13,9 +13,12 @@ export class YardLayer {
     this.meta = meta; this.terrain = terrain; this.dataUrl = dataUrl;
     this.enabled = !mobile; this.ready = false;
     this.group = new THREE.Group(); this.group.name = 'yards';
+    this.group.matrixAutoUpdate = false;
     this.groups = new Map(); this.cells = new Map(); this.tick = 0;
     this.stats = { triangles: 0, calls: 0, instances: 0, cells: 0, atlasMipBytes: 2048 * 2048 * 4 * 4 / 3 };
     this.frustum = new THREE.Frustum(); this.vp = new THREE.Matrix4();
+    this._p = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3();
+    this._up = new THREE.Vector3(0, 1, 0); this._m = new THREE.Matrix4(); this._box = new THREE.Box3();
   }
 
   async load() {
@@ -41,7 +44,7 @@ export class YardLayer {
     mat.alphaTest = .45; mat.side = THREE.DoubleSide; mat.roughness = .84; mat.metalness = 0;
     mat.flatShading = false; mat.needsUpdate = true;
     mat.onBeforeCompile = sh => patchCloudShadow(sh, cloudUniforms());
-    mat.customProgramCacheKey = () => 'cuulong-yard-atlas-v1';
+    mat.customProgramCacheKey = () => 'cuulong-cloud-std-v1';
     this.material = mat;
     if (mat.map) mat.map.anisotropy = 2;
     this.ready = true;
@@ -60,35 +63,44 @@ export class YardLayer {
 
   build(key, records) {
     const [ix, iy] = key.split('_').map(Number), cx = (ix + .5) * CELL, north = (iy + .5) * CELL;
-    const group = new THREE.Group(); group.position.set(cx, 0, -north);
+    const group = new THREE.Group(); group.position.set(cx, 0, -north); group.updateMatrix(); group.matrixAutoUpdate = false;
     const byType = new Map();
+    const surf = this.terrain.surface, wet = this.terrain.wetland, ex = this.meta.vert_exag;
     for (const row of records) {
       const [id, x, y] = row;
       // Repeat the runtime water/rice and Trà Sư exclusion, including mixed shoreline pixels.
-      if (this.terrain.surface && (this.terrain.surface.waterAt(x,y) > .30 || this.terrain.surface.cropAt(x,y) > .30)) continue;
-      if (this.terrain.wetland?.floodAt(x,y) > .2) continue;
+      if (surf && (surf.waterAt(x,y) > .30 || surf.cropAt(x,y) > .30)) continue;
+      if (wet?.floodAt(x,y) > .2) continue;
       if (!byType.has(id)) byType.set(id, []);
       byType.get(id).push(row);
     }
     const parts = [], box = new THREE.Box3();
+    const _p = this._p, _q = this._q, _s = this._s, _up = this._up, _m = this._m, _box = this._box;
     for (const [id, rows] of byType) {
       const model = this.models[id], mesh = new THREE.InstancedMesh(model.geometry, this.material, rows.length);
       mesh.name = `yard-${model.id}`; mesh.count = 0; mesh.raycast = () => {};
+      mesh.matrixAutoUpdate = false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      const matrices = rows.map(row => {
-        const [,x,y,a,sx,sy,sz] = row;
-        const height = this.terrain.heightAt(x,y) * this.meta.vert_exag - .03;
-        const m = new THREE.Matrix4().compose(new THREE.Vector3(x-cx,height,-(y-north)),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),a), new THREE.Vector3(sx,sy,sz));
-        box.union(model.geometry.boundingBox.clone().applyMatrix4(m));
-        return m;
-      });
+      const matrices = new Float32Array(rows.length * 16);
+      const heights = new Float32Array(rows.length);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i], x = row[1], y = row[2], a = row[3], sx = row[4], sy = row[5], sz = row[6];
+        const height = this.terrain.heightAt(x,y) * ex - .03;
+        heights[i] = height;
+        _p.set(x-cx, height, -(y-north)); _q.setFromAxisAngle(_up, a); _s.set(sx, sy, sz);
+        _m.compose(_p, _q, _s);
+        matrices.set(_m.elements, i * 16);
+        _box.copy(model.geometry.boundingBox).applyMatrix4(_m);
+        box.union(_box);
+      }
       mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
       // Bounding sphere encompasses the whole cell; do not recalculate it from the changing compacted count.
       mesh.computeBoundingSphere = () => {};
       mesh.visible = false;
-      group.add(mesh); parts.push({ mesh, rows, matrices, model });
+      group.add(mesh); parts.push({ mesh, rows, matrices, heights, model, range2: (model.kind === 'weed' ? WEED_RANGE : RANGE) ** 2 });
     }
+    // Front boundaries before optional vegetation. Stable type order prevents random omissions (sorted once).
+    parts.sort((a,b) => Number(a.model.kind === 'plant' || a.model.kind === 'weed') - Number(b.model.kind === 'plant' || b.model.kind === 'weed'));
     if (!box.isEmpty()) group.userData.occBox = box.clone().translate(group.position).expandByScalar(.2);
     this.group.add(group);
     const cell = { key, group, parts, used: this.tick, recordCount: records.length };
@@ -101,14 +113,18 @@ export class YardLayer {
       this.stats = { ...this.stats, triangles: 0, calls: 0, instances: 0, cells: 0 };
       return;
     }
-    this.group.visible = true; this.tick++;
     const p = camera.position;
+    if (p.y > 800 * this.meta.vert_exag) {
+      if (this.group.visible) { this.group.visible = false; this.stats = { ...this.stats, triangles: 0, calls: 0, instances: 0, cells: 0 }; }
+      return;
+    }
+    this.group.visible = true; this.tick++;
     this.vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.vp);
     // Select nearest cells, not every record in the loaded 27 km group. Only lazy-build relevant cells.
     const choices = new Map(), r = RANGE;
     for (const g of this.index.groups) {
       const [x0,y0,x1,y1] = g.bounds;
-      if (p.x < x0-r || p.x > x1+r || -p.z < y0-r || -p.z > y1+r || p.y > 800 * this.meta.vert_exag) continue;
+      if (p.x < x0-r || p.x > x1+r || -p.z < y0-r || -p.z > y1+r) continue;
       this.request(g);
       const state = this.groups.get(`${g.gx}_${g.gy}`); state.used = this.tick;
       if (!state.data) continue;
@@ -125,28 +141,34 @@ export class YardLayer {
     }
     const selected = [...choices.values()].sort((a,b) => a.dist-b.dist || a.key.localeCompare(b.key));
     for (const cell of this.cells.values()) cell.group.visible = false;
-    let calls = 0, triangles = 0, instances = 0, drawnCells = 0;
+    let calls = 0, triangles = 0, instances = 0, drawnCells = 0, built = 0;
+    const deadline = performance.now() + 2.5;
     for (const choice of selected) {
       let cell = this.cells.get(choice.key);
       if (cell && cell.recordCount !== choice.rows.length) {
-        this.group.remove(cell.group); cell.parts.forEach(p => p.mesh.dispose()); this.cells.delete(choice.key); cell = null;
+        this.group.remove(cell.group); cell.parts.forEach(pt => pt.mesh.dispose()); this.cells.delete(choice.key); cell = null;
       }
-      if (!cell) cell = this.build(choice.key, choice.rows);
+      if (!cell) {
+        if (built >= 2 || (built > 0 && performance.now() >= deadline)) continue;
+        cell = this.build(choice.key, choice.rows);
+        built++;
+      }
       cell.used = this.tick;
       if (!cell.group.userData.occBox || !this.frustum.intersectsBox(cell.group.userData.occBox)) continue;
       let shown = false;
-      // Front boundaries before optional vegetation. Stable type order prevents random omissions.
-      cell.parts.sort((a,b) => Number(a.model.kind === 'plant' || a.model.kind === 'weed') - Number(b.model.kind === 'plant' || b.model.kind === 'weed'));
       for (const part of cell.parts) {
-        const { mesh, rows, matrices, model } = part;
+        const { mesh, rows, matrices, heights, model, range2 } = part;
         mesh.visible = false;
         if (calls >= MAX_CALLS) continue;
+        const arr = mesh.instanceMatrix.array;
         let count = 0;
         for (let i = 0; i < rows.length; i++) {
-          const [,x,y] = rows[i], height = matrices[i].elements[13];
-          if (Math.hypot(p.x-x,p.z+y,p.y-height) > (model.kind === 'weed' ? WEED_RANGE : RANGE)) continue;
-          if (triangles+model.triangles > MAX_TRIANGLES) break;
-          mesh.setMatrixAt(count++,matrices[i]); triangles += model.triangles;
+          const dx = p.x - rows[i][1], dz = p.z + rows[i][2], dy = p.y - heights[i];
+          if (dx * dx + dz * dz + dy * dy > range2) continue;
+          if (triangles + model.triangles > MAX_TRIANGLES) break;
+          const src = i * 16, dst = count * 16;
+          for (let k = 0; k < 16; k++) arr[dst + k] = matrices[src + k];
+          count++; triangles += model.triangles;
         }
         mesh.count = count;
         if (count) { mesh.instanceMatrix.needsUpdate = true; mesh.visible = true; calls++; instances += count; shown = true; }

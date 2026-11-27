@@ -44,6 +44,7 @@ export class PlacesUX {
       if (this.items.some(q => q.name === p.name && Math.hypot(q.x - p.x, q.n - p.n) < 80)) return;
       p.search = fold([p.name, p.en, p.alias].filter(Boolean).join(' ')); this.items.push(p);
     };
+    this._addItem = add;
     for (const l of labels) add({ name: l.text, type: 'town', x: l.x, n: l.y, h: l.z, featured: ['city', 'town'].includes(l.kind) });
     for (const l of villages) add({ name: l.text, type: 'village', x: l.x, n: l.y, h: l.z });
     for (const l of landmarks) if (!landmarkReplaced(l, heroes)) add({ name: l.name, type: 'landmark', x: l.x, n: l.y, h: l.z });

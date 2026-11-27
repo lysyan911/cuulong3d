@@ -491,6 +491,7 @@ export class Road3DLayer {
     g.setIndex(idx);
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, this.material);
+    m.matrixAutoUpdate = false;
     m.raycast = () => {};
     if (this.streets && townRoads.length) {
       yield;
@@ -540,17 +541,27 @@ export class Road3DLayer {
         if (!T.mesh && !this.jobs.has(T) && this.jobs.size < 2) this.jobs.set(T, this.buildSteps(T));   // built in steps below
       } else if (this.jobs.has(T) && d > this.farR + 600) {
         this.jobs.delete(T);                                       // left the range before it was finished
-        if (T.furn) { this.streets.dispose(T.furn); T.furn = null; }
+        if (T.furn) { this.streets.dispose(T.furn); T.furn = null; T.furnReady = false; }
       } else if (T.mesh && d > this.farR + 1500) {
         this.group.remove(T.mesh);
         T.mesh.geometry.dispose();
         T.mesh = null;
-        if (T.furn) { this.streets.dispose(T.furn); T.furn = null; }
+        if (T.furn) { this.streets.dispose(T.furn); T.furn = null; T.furnReady = false; }
       }
-      if (T.furn) { T.furn.visible = d < 1400; if (T.furn.visible) this.streets.update(T.furn, p); }
+      if (T.furn && T.furnReady) {
+        const showFurn = d < 1400;
+        if (showFurn) {
+          if (!T.furn.parent) this.streets.group.add(T.furn);
+          T.furn.visible = true;
+          this.streets.update(T.furn, p);
+        } else if (T.furn.parent) {
+          T.furn.visible = false;
+          this.streets.group.remove(T.furn);
+        }
+      }
     }
     // run the tile builds a few ms per frame (a town tile with its street furniture took up to ~110 ms in one go)
-    const deadline = performance.now() + 3;
+    const deadline = performance.now() + 2.5;
     for (const [T, steps] of [...this.jobs].sort((a, b) => a[0].dist - b[0].dist)) {
       let r;
       while (performance.now() < deadline && !(r = steps.next()).done);
@@ -559,7 +570,7 @@ export class Road3DLayer {
         this.jobs.delete(T);
         Promise.all([warm(mesh), warm(furn)]).then(() => {           // shown once its shaders are ready
           if (T.mesh === mesh) this.group.add(mesh);
-          if (furn && T.furn === furn) this.streets.group.add(furn);
+          if (furn && T.furn === furn) { T.furnReady = true; this.streets.group.add(furn); }
         });
       }
       if (performance.now() >= deadline) break;

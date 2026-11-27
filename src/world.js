@@ -21,18 +21,25 @@ export class GroupLayer {
     this.meta = meta;
     this.group = new THREE.Group();
     this.group.name = name;
+    this.group.matrixAutoUpdate = false;
     this.cells = [];
+    this.lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
   }
   /** centre: optional [x, north] and half size of a smaller cell (default: the group's square). */
   addCell(gx, gy, obj, maxDistance, centre = null, half = null) {
     const [cx, cy] = centre || groupCentre(this.meta, gx, gy);
+    obj.matrixAutoUpdate = false;
     this.cells.push({ obj, centre: new THREE.Vector3(cx, 0, -cy), maxDistance, half });
     this.group.add(obj);
   }
   update(camera) {
-    const gHalf = (this.meta.group * this.meta.grid_res_m) / 2, p = camera.position;
+    const p = camera.position;
+    if (p.distanceToSquared(this.lastCam) < 16) return;
+    this.lastCam.copy(p);
+    const gHalf = (this.meta.group * this.meta.grid_res_m) / 2;
     const inner = this.ribbon ? this.ribbon.value * 0.7 : 0;
-    for (const c of this.cells) {
+    for (let i = 0; i < this.cells.length; i++) {
+      const c = this.cells[i];
       const half = c.half || gHalf, ax = Math.abs(p.x - c.centre.x), az = Math.abs(p.z - c.centre.z);
       const dx = Math.max(ax - half, 0), dz = Math.max(az - half, 0);
       c.obj.visible = Math.hypot(dx, dz, p.y) < c.maxDistance;
@@ -148,6 +155,7 @@ export function buildLandmarks(list, meta, heroes = [], excluded = []) {
   group.name = 'landmarks';
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   mat.onBeforeCompile = (sh) => patchCloudShadow(sh, cloudUniforms());   // cloud shade, wet in the rain
+  mat.customProgramCacheKey = () => 'cuulong-cloud-std-v1';
   const byKind = {};
   for (const L of list) if (!landmarkReplaced(L, heroes, excluded)) (byKind[L.kind] ||= []).push(L);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), y = new THREE.Vector3(0, 1, 0);

@@ -18,7 +18,7 @@ import { StreetFurniture } from './streets.js';
 import { YardLayer } from './yards.js';
 import { FaunaLayer } from './fauna.js';
 import { BuildingKit } from './kit.js';
-import { setWarmContext, warm } from './render/warmup.js';
+import { setWarmContext, warm, warmCatalog, warmBuildingKit, resetWarmCache } from './render/warmup.js';
 import { OcclusionCuller } from './render/occlusion.js';
 import { PropsLayer } from './props.js';
 import { RoadFurnitureLayer } from './road-furniture.js';
@@ -35,14 +35,11 @@ import { RenderPipeline } from './render/pipeline.js';
 import { Weather } from './render/weather.js';
 import { WaterReflection, REFLECT_ALWAYS } from './render/reflection.js';
 import { loadGround } from './render/ground.js';
+import { detectDeviceTier } from './render/tier.js';
 import { initAnalytics, track, trackOnce, trackReady, trackFps } from './analytics.js';
 
 const DATA = 'data/';
 const MOBILE = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
-const QUALITY = MOBILE
-  ? { pixelRatio: 1, treeDist: 3500, treeNear: 500, roadRibbon: 2000, buildingDist: 7000, houseNear: 900, roadScale: 0.6, lodBias: 1, maxDetail: 4 }
-  : { pixelRatio: Math.min(devicePixelRatio, 1.5), treeDist: 8000, treeNear: 1000, roadRibbon: 4000, buildingDist: 14000, houseNear: 1200, roadScale: 1, lodBias: 0,
-      maxDetail: 10 };
 
 const getJSON = (f) => fetch(DATA + f).then((r) => { if (!r.ok) throw new Error(f); return r.json(); });
 
@@ -51,6 +48,9 @@ async function main() {
   // ---------------------------------------------------------------- renderer, scene, camera
   const container = document.getElementById('viewport');
   const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+  const TIER = detectDeviceTier(renderer);
+  const QUALITY = TIER;
+  const LOW_TIER = TIER.tier === 'low';
   renderer.setPixelRatio(QUALITY.pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
   container.append(renderer.domElement);
@@ -62,7 +62,8 @@ async function main() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 5, 700000);
   const controls = new MapControls(camera, renderer.domElement);
-  Object.assign(controls, { enableDamping: true, dampingFactor: 0.08, screenSpacePanning: false, maxPolarAngle: 1.54,
+  Object.assign(controls, { enableDamping: true, dampingFactor: 0.2,   // (0.08 glided too far after a swipe: Reddit feedback)
+                            screenSpacePanning: false, maxPolarAngle: 1.54,
                             minDistance: 25, maxDistance: 320000, zoomToCursor: true });
 
   // ---------------------------------------------------------------- sky, sun, haze (render/atmosphere.js)
@@ -90,10 +91,10 @@ async function main() {
   const reflection = new WaterReflection(renderer, scene);
   // hide blocks, far house tiles and street cells that nearer things cover (render/occlusion.js); ?occlusion=0 turns it off
   const occlusion = new OcclusionCuller(renderer, scene, camera, () => pipeline.depthTarget());
-  if (new URLSearchParams(location.search).get('occlusion') === '0') occlusion.enabled = false;
-  const pipeline = new RenderPipeline(renderer, scene, camera, shadows, { mobile: MOBILE, reflection });
-  const weather = new Weather({ renderer, scene, sun, shadows, pipeline, mobile: MOBILE });   // render/weather.js
-  let quality = MOBILE ? 'fast' : 'good';
+  if (!QUALITY.occlusion || new URLSearchParams(location.search).get('occlusion') === '0') occlusion.enabled = false;
+  const pipeline = new RenderPipeline(renderer, scene, camera, shadows, { mobile: MOBILE, reflection, tier: TIER });
+  const weather = new Weather({ renderer, scene, sun, shadows, pipeline, mobile: LOW_TIER });   // render/weather.js
+  let quality = QUALITY.defaultQuality;
   try { quality = localStorage.getItem('cuulong-quality') || quality; } catch { /* private mode */ }
 
   // ---------------------------------------------------------------- UI + loading
@@ -107,7 +108,7 @@ async function main() {
     onLang: (lang) => { track(`lang-${lang}`); overlays.setLanguage(lang); },
     onMode: (m) => { track(`mode-${m}`); applyMode(); },
     onWeather: (w) => { track(`weather-${w}`); weather.set(w); },
-    onQuality: (q) => { track(`quality-${q}`); quality = q; try { localStorage.setItem('cuulong-quality', q); } catch { /* ignore */ } pipeline.setMode(q); },
+    onQuality: (q) => { track(`quality-${q}`); quality = q; try { localStorage.setItem('cuulong-quality', q); } catch { /* ignore */ } resetWarmCache(); pipeline.setMode(q).then(() => { shadows.assign(scene); warm(scene); warmCatalog({ terrain, trees, buildings, roads3d, streets, paddies }); }); },
   });
   ui.loading('meta', 0.02);
   meta = await getJSON('meta.json');
@@ -167,7 +168,8 @@ async function main() {
   const wetland = await WetlandMap.load(DATA, meta.vert_exag);
   if (wetland) ui.credits = [...ui.credits, wetland.data.credit];
   const terrain = new Terrain(meta, heights, textures, shared,
-                              { dataUrl: DATA, maxDetail: QUALITY.maxDetail, anisotropy: maxAniso, imagery, surface });
+                              { dataUrl: DATA, maxDetail: QUALITY.maxDetail, anisotropy: maxAniso, imagery, surface,
+                                minLod: QUALITY.minTerrainLod, buildMs: QUALITY.terrainBudgetMs });
   terrain.wetland = wetland;
   await terrain.loadRelief();                  // 30 m hills: before anything places houses, trees or roads
   terrain.setPatches(await getJSON('tourist-terrain-handoff.json').catch(() => null));   // temple courts, terraces, lake bank
@@ -191,29 +193,31 @@ async function main() {
   scene.add(lm);
 
   // ---------------------------------------------------------------- trees, real buildings, roads (per group)
-  const trees = new TreeLayer(meta, terrain, shared, { dataUrl: DATA, nearR: QUALITY.treeNear, farR: QUALITY.treeDist });
+  const trees = new TreeLayer(meta, terrain, shared, { dataUrl: DATA, nearR: QUALITY.treeNear, farR: QUALITY.treeDist,
+                                                       closeTrees: QUALITY.closeTrees, budgetMs: QUALITY.builderBudgetMs });
   const buildings = new HouseLayer(meta, QUALITY.buildingDist, QUALITY.houseNear, terrain);
   // Codex's Mekong building kit replaces the generated near houses that fit one of its models (loads in the background)
-  const buildingKit = new BuildingKit(buildings.uniforms, MOBILE ? 160 : 230);
-  buildingKit.load(surface).then(() => {
+  const buildingKit = new BuildingKit(buildings.uniforms, QUALITY.kitNear);
+  buildingKit.load(surface).then(async () => {
+    await warmBuildingKit(buildingKit);
     buildings.setBuildingKit(buildingKit);
     let kn = 0;                                // water reflections: the light versions all the way in
     reflection?.hooks.push((on) => { const u = buildingKit.uniforms.uKitNear; if (on) { kn = u.value; u.value = 0; } else u.value = kn; });
   }).catch((e) => console.warn('Building kit unavailable', e));
   const roads = new RoadLayer(meta, QUALITY.roadScale, QUALITY.roadRibbon);
-  const streets = new StreetFurniture(trees, { traffic: !MOBILE });   // poles, cables, lamps, trees, stalls, traffic
+  const streets = new StreetFurniture(trees, { traffic: !LOW_TIER });   // poles, cables, lamps, trees, stalls, traffic
   const roads3d = new Road3DLayer(meta, terrain, { farR: QUALITY.roadRibbon, streets, buildings });
-  const grass = new GrassLayer(meta, terrain, textures, { roads3d, mobile: MOBILE, time: shared.uTime });   // tufts and reeds near the camera
+  const grass = new GrassLayer(meta, terrain, textures, { roads3d, mobile: LOW_TIER, time: shared.uTime, range: QUALITY.grassR });   // tufts and reeds near the camera
   scene.add(grass.group);
   roads.group.add(roads3d.group);          // the Roads layer switch covers both
-  const paddies = new PaddyLayer(terrain, { nearR: MOBILE ? 600 : 1150, trees });   // bunds, dykes, thốt nốt palms
-  const trasu = wetland ? new TraSuLayer(wetland, terrain, shared, { mobile: MOBILE }) : null;
+  const paddies = new PaddyLayer(terrain, { nearR: QUALITY.paddyNear, trees });   // bunds, dykes, thốt nốt palms
+  const trasu = wetland ? new TraSuLayer(wetland, terrain, shared, { mobile: LOW_TIER }) : null;
   scene.add(trees.group, buildings.group, roads.group, paddies.group, streets.group);
   if (trasu) scene.add(trasu.group);
   // hero houses (the owner's Blender models, ~36k triangles each) replace generated houses only right around the camera
-  const props = new PropsLayer(meta, terrain, buildings, shared, MOBILE ? { heroR: 150, heroCap: 6, boatR: 1500, boatCap: 80 }
-                                                                        : { heroR: 220, heroCap: 12 });
-  const waterLife = new WaterLife(meta, terrain, props, { mobile: MOBILE, time: shared.uTime });   // boat wakes, lục bình rafts
+  const props = new PropsLayer(meta, terrain, buildings, shared,
+                               { heroR: QUALITY.heroR, heroCap: QUALITY.heroCap, boatR: QUALITY.boatR, boatCap: QUALITY.boatCap, boatEvery: QUALITY.boatEvery });
+  const waterLife = new WaterLife(meta, terrain, props, { mobile: LOW_TIER, time: shared.uTime, range: QUALITY.waterLifeR });   // boat wakes, lục bình rafts
   scene.add(waterLife.group);
   scene.add(props.group, props.boatGroup);
   const layerOf = { bld: buildings, roads, ways: roads3d, water: props };
@@ -234,14 +238,11 @@ async function main() {
   roadPlaces.add(roadFurniture.group, mekongPlaces.group); scene.add(roadPlaces);
   props.boatGroup.add(canalAccess.group); buildings.group.add(canalAccess.supportGroup);
   props.placeLayers.push(roadFurniture, mekongPlaces, canalAccess);
-  await Promise.all([roadFurniture.load(), mekongPlaces.load(), canalAccess.load()].map(p => p.catch(e => console.warn('Places assets unavailable:', e.message))));
   const yards = new YardLayer(meta, terrain, { dataUrl: DATA, mobile: MOBILE });
   buildings.group.add(yards.group);           // follows the Buildings layer switch
-  yards.load().then(() => warm(yards.group)).catch(e => console.warn('Yards unavailable:', e.message));
   const fauna = new FaunaLayer(terrain, { mobile: MOBILE, streets, renderer });
   scene.add(fauna.group);
   await fauna.loadIndex().catch(() => {});
-  fauna.load().then(() => warm(fauna.group)).catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });   // no wait for the models; shaders compiled in the background
   Object.assign(layers, { sites: overlays.layers.sites, route: overlays.layers.route, rings: overlays.layers.rings,
                           labels: overlays.layers.labels, villages: overlays.layers.villages, roads: [roads.group, streets.group, roadPlaces],
                           buildings: [buildings.group, props.group], boats: [props.boatGroup, waterLife.group], trees: [trees.group, grass.group], landmarks: lm,
@@ -327,6 +328,11 @@ async function main() {
     const ok = (p) => Number.isFinite(p.x + p.y + p.z);
     flight = { t0: performance.now(), ms, p0: ok(camera.position) ? camera.position.clone() : v.pos.clone(),
                t0v: ok(controls.target) ? controls.target.clone() : v.target.clone(), p1: v.pos.clone(), t1: v.target.clone() };
+    // Start Trà Sư forest generation as soon as a flight targets near it so the canopy is ready before arrival.
+    if (trasu && !trasu.built) {
+      const tx = trasu.group.position.x, tz = trasu.group.position.z;
+      if (Math.hypot(v.target.x - tx, v.target.z - tz) < 8500 || Math.hypot(v.pos.x - tx, v.pos.z - tz) < 8500) trasu.preload();
+    }
   }
   function openSite(s, fly) {
     ui.showSite(s);
@@ -374,13 +380,50 @@ async function main() {
   await pipeline.setMode(quality);
   ui.quality = quality;
   ui.render();
-  const extraPlaces = (mekongPlaces.bridgeData?.placements || []).filter(p => /^(cầu|bridge)\s/i.test(p.name || '')).map(p => ({ name: p.name, x: p.x, n: p.north, distance: Math.min(4000, Math.max(140, p.length * .85)) }));
-  new PlacesUX({ ui, camera, controls, terrain, meta, views, labels, villages: villageLabels, landmarks, heroes: heroData.heroes, sites: sites.sites, extraPlaces, flyTo, cancelFlight: () => { flight = null; } });
+  const placesUX = new PlacesUX({ ui, camera, controls, terrain, meta, views, labels, villages: villageLabels, landmarks, heroes: heroData.heroes, sites: sites.sites, extraPlaces: [], flyTo, cancelFlight: () => { flight = null; } });
+  // Pre-build initial overview terrain, upload overview textures in slices, and compile ONLY lightweight overview shaders
+  // before hiding the loading screen (~4 s boot + no Frame-1 freeze). The full terrain shader + deferred/shadow shaders
+  // compile asynchronously in the background via KHR_parallel_shader_compile (zero long tasks) and swap in seamlessly.
+  controls.update();
+  setWarmContext(renderer, scene, camera, () => !!pipeline.composer, sun.shadow.camera);
+  const fullTerrainPromise = terrain.warmFullShader();   // starts parallel ANGLE compile immediately without blocking boot
+  await terrain.prebuild(camera);
+  {
+    let t0 = performance.now();
+    for (const kind of texKinds) for (let gy = 0; gy < ngy; gy++) for (let gx = 0; gx < ngx; gx++) {
+      const tex = textures[kind][gy][gx];
+      if (tex) renderer.initTexture(tex);
+      if (performance.now() - t0 > 12) { await new Promise((r) => setTimeout(r, 0)); t0 = performance.now(); }
+    }
+  }
+  shadows.assign(scene);
+  await warm(scene, { depth: false, onlyVisible: true });
+  // One hidden warm-up render initializes post-processing/AO targets before the loading screen clears
+  sky.position.copy(camera.position);
+  sky.material.uniforms.uCam.value.copy(camera.position);
+  GLOBALS.uViewPos.value.copy(camera.position);
+  pipeline.render();
+  await new Promise((r) => requestAnimationFrame(r));
   ui.loading('ready', 1);
+  // Load close-up asset layers & compile remaining/shadow/near-layer shader variants progressively in the background
+  roadFurniture.load().catch(e => console.warn('Places assets unavailable:', e.message));
+  canalAccess.load().catch(e => console.warn('Places assets unavailable:', e.message));
+  mekongPlaces.load().then(() => {
+    for (const p of mekongPlaces.bridgeData?.placements || []) {
+      if (/^(cầu|bridge)\s/i.test(p.name || '')) {
+        placesUX._addItem({ name: p.name, x: p.x, n: p.north, distance: Math.min(4000, Math.max(140, p.length * .85)), type: 'landmark' });
+      }
+    }
+  }).catch(e => console.warn('Places assets unavailable:', e.message));
+  yards.load().then(() => warm(yards.group, { batchSize: 3 })).catch(e => console.warn('Yards unavailable:', e.message));
+  fauna.load().then(() => warm(fauna.group, { batchSize: 3 })).catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });
+  (async () => {
+    await warm(scene, { batchSize: 3 });
+    await warmCatalog({ terrain, trees, buildings, roads3d, streets, paddies });
+    await fullTerrainPromise;
+  })();
   const readyAt = performance.now();
   trackReady(MOBILE, readyAt);
-  setWarmContext(renderer, scene, camera, () => !!pipeline.composer);
-  warm(scene);                                   // compile what already exists (hidden too) in the background
   renderer.domElement.addEventListener('webglcontextlost', () => trackOnce('error-webgl'));
   // analytics: parts of the province looked at closely (towns, cities, peaks, Trà Sư), street level, smoothness
   const slug = (t) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
@@ -422,7 +465,7 @@ async function main() {
   REFLECT_ALWAYS.add('final-soai-so');   // (Soài So's dam, palms and Cô Tô over the reservoir)
   const reflSkip = [sky, ...['roads', 'boundaries', 'route', 'rings', 'sites', 'landmarks', 'props']
     .map((n) => scene.getObjectByName(n)).filter(Boolean)];
-  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, shared, pipeline, shadows, sun, reflection, weather };  // debugging handle
+  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, shared, pipeline, shadows, sun, reflection, weather, deviceTier: TIER };  // debugging handle
 
   // Optional local QA counter; absent from the normal map UI.
   const stats = new URLSearchParams(location.search).get('stats') === '1' ? document.createElement('output') : null;
@@ -439,11 +482,14 @@ async function main() {
   }
 
   const forestHaze = new THREE.Color(.36, .44, .30);
-  let faunaLast = performance.now(), weatherLast = faunaLast;
+  let faunaLast = performance.now(), weatherLast = faunaLast, frameIdx = 0;
+  const prevCamPos = camera.position.clone();
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   renderer.setAnimationLoop((now) => {
+    frameIdx++;
     if (stats) sceneTriangles = 0;
     shared.uTime.value = now / 1000;
+    const isFlying = !!flight;
     if (flight) {
       const k = Math.min((now - flight.t0) / flight.ms, 1), e = ease(k);
       camera.position.lerpVectors(flight.p0, flight.p1, e);
@@ -461,6 +507,9 @@ async function main() {
       camera.position.copy(o.pos);
       controls.target.copy(o.target);
     }
+    const camSpeed = camera.position.distanceTo(prevCamPos);
+    prevCamPos.copy(camera.position);
+    const fastFly = isFlying && camSpeed > 150;
     sky.position.copy(camera.position);
     sky.material.uniforms.uCam.value.copy(camera.position);
     GLOBALS.uViewPos.value.copy(camera.position);
@@ -471,35 +520,49 @@ async function main() {
     scene.fog.color.copy(underCanopy ? forestHaze : HORIZON);
     scene.fog.density = underCanopy ? 0.0035 : HAZE;
     weather.update((now - weatherLast) / 1000, camera); weatherLast = now;   // clouds, rain, wet ground, light (after the fog)
-    // stay above the ground
-    const g = terrain.heightAt(camera.position.x, -camera.position.z) * ex + (inWetland ? 2.4 : eyePostcard ? postcardEye.height : 8);
+    // stay above the ground (compute ground height under camera once per frame)
+    const camGround = terrain.heightAt(camera.position.x, -camera.position.z) * ex;
+    const g = camGround + (inWetland ? 2.4 : eyePostcard ? postcardEye.height : 8);
     const nearPlane = eyePostcard && postcardEye.closeUp ? .15 : inWetland ? .35 : 5;
     if (camera.near !== nearPlane) { camera.near = nearPlane; camera.updateProjectionMatrix(); }
     if (camera.position.y < g) camera.position.y = g;
     terrain.lodBias = underCanopy ? Math.max(1, QUALITY.lodBias) : QUALITY.lodBias;
-    terrain.update(camera);
-    paddies.update(camera);
-    grass.update(camera);
+    terrain.update(camera, fastFly);
+    if (!fastFly) {
+      paddies.update(camera);
+      grass.update(camera);
+    }
     if (trasu) trasu.update(camera);
-    trees.update(camera);
-    buildings.update(camera);
+    trees.update(camera, fastFly);
+    buildings.update(camera, fastFly);
     roads.update(camera);
-    roads3d.update(camera);
-    props.update(camera);
-    waterLife.update(camera);
-    yards.update(camera);
-    fauna.update(camera, (now - faunaLast) / 1000); faunaLast = now;
-    overlays.update(camera, underCanopy, camera.position.y - terrain.heightAt(camera.position.x, -camera.position.z) * ex);
-    shadows.update(camera, controls.target, scene);
+    if (!fastFly) roads3d.update(camera);
+    props.update(camera, fastFly);
+    if (!fastFly) {
+      waterLife.update(camera);
+      yards.update(camera);
+      if (!LOW_TIER || frameIdx % 2 === 0) {
+        fauna.update(camera, (now - faunaLast) / 1000);
+        faunaLast = now;
+      }
+    } else {
+      faunaLast = now;
+    }
+    if (QUALITY.labelEvery <= 1 || frameIdx % QUALITY.labelEvery === 0 || camSpeed < 0.05) {
+      overlays.update(camera, underCanopy, camera.position.y - camGround);
+    }
+    shadows.update(camera, controls.target, scene, isFlying);
     // Trà Sư: the flooded forest's water mirrors the trunks and boats, also under the canopy
     const overWetland = wetland && wetland.floodAt(controls.target.x, -controls.target.z) > .5 && camera.position.y < wetland.level + 400;
-    if (overWetland) reflection.update(camera, wetland.level + .025, reflSkip);
-    else if (!underCanopy && surface) reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip);
+    if (overWetland) reflection.update(camera, wetland.level + .025, reflSkip, isFlying);
+    else if (!underCanopy && surface) reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip, isFlying);
     else GLOBALS.uRefl.value.x = 0;
     occlusion.apply();
     pipeline.render();
     occlusion.query();
-    labelRenderer.render(scene, camera);
+    if (QUALITY.labelEvery <= 1 || frameIdx % QUALITY.labelEvery === 0 || camSpeed < 0.05) {
+      labelRenderer.render(scene, camera);
+    }
     watchVisit(now);
     if (stats && ++statFrames && now - statStart >= 2000) {
       const fps = statFrames * 1000 / (now - statStart);

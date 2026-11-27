@@ -29,7 +29,7 @@ export class MekongPlacesLayer{
     this.cells=new Map();this.models=new Map();this.entries=[];this.dead=false;this.ready=false;this.pending=null;this.tick=0;
     this.frustum=new THREE.Frustum();this.vp=new THREE.Matrix4();
     this.material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,metalness:0,side:THREE.DoubleSide});
-    this.material.onBeforeCompile=sh=>patchCloudShadow(sh,cloudUniforms());this.material.customProgramCacheKey=()=> 'mekong-places-v1';
+    this.material.onBeforeCompile=sh=>patchCloudShadow(sh,cloudUniforms());this.material.customProgramCacheKey=()=> 'cuulong-cloud-std-v1';
     this.stats={triangles:0,calls:0,cells:0,builtCells:0,textureBytes:0,buildMs:0,placements:0};
   }
   async load(){
@@ -97,7 +97,7 @@ export class MekongPlacesLayer{
     g.deleteAttribute('uv');g.computeVertexNormals();return g;
   }
   *build(entry){
-    const group=new THREE.Group();group.position.copy(entry.centre);group.userData.occBox=entry.box.clone();group.name=entry.key;
+    const group=new THREE.Group();group.position.copy(entry.centre);group.updateMatrix();group.matrixAutoUpdate=false;group.userData.occBox=entry.box.clone();group.name=entry.key;
     const meshes=[];let parts=[],published=false;
     try{
     for(const lod of ['near','far']){
@@ -105,7 +105,7 @@ export class MekongPlacesLayer{
       for(const r of entry.rows){const g=yield* this.deform(r,lod,entry.centre);if(g)parts.push(g);for(const row of r.piers||[]){const p=this.pier(r,row,entry.centre);if(p)parts.push(p);}yield;}
       if(this.dead)return null;
       const geometry=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());parts=[];if(!geometry)continue;
-      geometry.computeBoundingBox();geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,this.material);mesh.name=entry.key+'-'+lod;mesh.userData.noShadow=lod==='far'||entry.kind==='banks';mesh.visible=false;mesh.frustumCulled=true;group.add(mesh);meshes.push({mesh,lod,triangles:geometry.index?geometry.index.count/3:geometry.attributes.position.count/3});
+      geometry.computeBoundingBox();geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,this.material);mesh.matrixAutoUpdate=false;mesh.name=entry.key+'-'+lod;mesh.userData.noShadow=lod==='far'||entry.kind==='banks';mesh.visible=false;mesh.frustumCulled=true;group.add(mesh);meshes.push({mesh,lod,triangles:geometry.index?geometry.index.count/3:geometry.attributes.position.count/3});
       yield;
     }
     group.visible=false;(entry.kind==='bridges'?this.bridgeGroup:this.bankGroup).add(group);
@@ -115,8 +115,18 @@ export class MekongPlacesLayer{
   }
   update(camera){
     if(!this.ready||this.dead)return;this.tick++;const start=performance.now();
+    const cp=camera.position;
+    if(cp.y>3000){if(this.cells.size){for(const c of this.cells.values())c.group.visible=false;}return;}
     this.vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.vp);
-    const wanted=this.entries.map(e=>({e,d:e.box.distanceToPoint(camera.position)})).filter(v=>v.d<(v.e.kind==='bridges'?2400:650)&&this.frustum.intersectsBox(v.e.box)).sort((a,b)=>a.d-b.d);
+    const wanted=[];
+    for(let i=0;i<this.entries.length;i++){
+      const e=this.entries[i],maxD=e.kind==='bridges'?2400:650;
+      const b=e.box;
+      if(cp.x<b.min.x-maxD||cp.x>b.max.x+maxD||cp.z<b.min.z-maxD||cp.z>b.max.z+maxD)continue;
+      const d=b.distanceToPoint(cp);
+      if(d<maxD&&this.frustum.intersectsBox(b))wanted.push({e,d});
+    }
+    wanted.sort((a,b)=>a.d-b.d);
     if(!this.pending){const item=wanted.find(v=>!this.cells.has(v.e.key));if(item)this.pending={entry:item.e,steps:this.build(item.e)};}
     if(this.pending){let r;do{r=this.pending.steps.next();if(r.done){if(r.value)this.cells.set(this.pending.entry.key,r.value);this.pending=null;break;}}while(performance.now()-start<2.5);}
     let tri=0,calls=0,cells=0;for(const c of this.cells.values()){c.group.visible=false;c.meshes.forEach(m=>m.mesh.visible=false);}

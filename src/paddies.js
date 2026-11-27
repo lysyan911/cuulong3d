@@ -3,6 +3,7 @@
 // plain (Tri Tôn, Tịnh Biên) thốt nốt palms stand along bunds and dykes, alone or in small groups.
 import * as THREE from 'three';
 import { FIELD, fieldWarped, fieldWorld, blockLayout, hash12 } from './surface.js';
+import { applyShadowFlags } from './render/warmup.js';
 
 const TILE = 512, MAX_TILES = 24, STEP = 24, RIDGE_R = 520;   // ridges dither out by 450 m (material below)
 const THOTNOT = 6;                                          // trees.js species
@@ -28,11 +29,19 @@ varying vec3 vBundW;`)
           if (bundFade > fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453)) discard;`);
     };
     this.material.customProgramCacheKey = () => 'cuulong-bunds-near-1';
+    this.group.matrixAutoUpdate = false;
     this.tiles = new Map(); this.frame = 0;
+    this.jobs = new Map();
     this.blockLines = new Map();                                // ridge polylines per canal block (a block spans 4-6 tiles)
   }
 
   build(tx, ty, ridges = true) {
+    const g = this.buildSteps(tx, ty, ridges);
+    let r; while (!(r = g.next()).done);
+    return r.value;
+  }
+
+  *buildSteps(tx, ty, ridges = true) {
     const x0 = tx * TILE, y0 = ty * TILE, positions = [], indices = [], palms = [];
     const surface = this.surface, terrain = this.terrain, ex = terrain.ex;
     const height = (x, y) => terrain.heightAt(x, y) * ex;
@@ -48,11 +57,14 @@ varying vec3 vBundW;`)
         const ha = height(a[0], a[1]), hb = height(b[0], b[1]);
         if (Math.abs(ha - hb) > 3) continue;
         const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
-        const ring = ([x, y], h) => [[x - nx * foot, h + .04, -y + ny * foot], [x - nx * top, h + hgt * ex, -y + ny * top],
-                                     [x + nx * top, h + hgt * ex, -y - ny * top], [x + nx * foot, h + .04, -y - ny * foot]];
         if (ridges) {
           const base = positions.length / 3;
-          for (const p of [...ring(a, ha), ...ring(b, hb)]) positions.push(...p);
+          const ax = a[0], ay = a[1], bx = b[0], by = b[1], ah = ha + .04, aht = ha + hgt * ex, bh = hb + .04, bht = hb + hgt * ex;
+          positions.push(
+            ax - nx * foot, ah, -ay + ny * foot, ax - nx * top, aht, -ay + ny * top,
+            ax + nx * top, aht, -ay - ny * top, ax + nx * foot, ah, -ay - ny * foot,
+            bx - nx * foot, bh, -by + ny * foot, bx - nx * top, bht, -by + ny * top,
+            bx + nx * top, bht, -by - ny * top, bx + nx * foot, bh, -by - ny * foot);
           for (let j = 0; j < 3; j++) indices.push(base + j, base + j + 4, base + j + 1, base + j + 1, base + j + 4, base + j + 5);
         }
         // thốt nốt palms on the Bảy Núi plain
@@ -73,13 +85,22 @@ varying vec3 vBundW;`)
     const corners = [[x0, y0], [x0 + TILE, y0], [x0, y0 + TILE], [x0 + TILE, y0 + TILE]].map(([x, y]) => fieldWarped(x, y));
     const i0 = Math.floor(Math.min(...corners.map((p) => p[0])) / BX) - 1, i1 = Math.floor(Math.max(...corners.map((p) => p[0])) / BX) + 1;
     const j0 = Math.floor(Math.min(...corners.map((p) => p[1])) / BY) - 1, j1 = Math.floor(Math.max(...corners.map((p) => p[1])) / BY) + 1;
-    for (let I = i0; I <= i1; I++) for (let J = j0; J <= j1; J++)
-      for (const [pts, top, foot, hgt] of this.linesOf(I, J)) ridge(pts, top, foot, hgt);
+    let ops = 0;
+    for (let I = i0; I <= i1; I++) for (let J = j0; J <= j1; J++) {
+      const lines = this.linesOf(I, J);
+      for (let li = 0; li < lines.length; li++) {
+        const [pts, top, foot, hgt] = lines[li];
+        ridge(pts, top, foot, hgt);
+        if ((++ops & 7) === 0) yield;
+      }
+    }
     const group = new THREE.Group();
+    group.matrixAutoUpdate = false;
     if (positions.length) {
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
       geo.setIndex(indices); geo.computeVertexNormals(); geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, this.material); mesh.raycast = () => {};
+      const mesh = new THREE.Mesh(geo, this.material); mesh.raycast = () => {}; mesh.matrixAutoUpdate = false;
+      applyShadowFlags(mesh);
       group.add(mesh);
     }
     if (palms.length) {
@@ -131,7 +152,13 @@ varying vec3 vBundW;`)
   update(camera) {
     if (!this.group.visible || !this.surface) return;
     this.frame++;
-    const p = camera.position, R = this.nearR, candidates = [];
+    const p = camera.position, R = this.nearR;
+    if (p.y > R + 800) {
+      for (const entry of this.tiles.values()) entry.mesh.visible = false;
+      this.jobs.clear();
+      return;
+    }
+    const candidates = [];
     for (const entry of this.tiles.values()) entry.mesh.visible = false;
     for (let tx = Math.floor((p.x - R) / TILE); tx <= Math.floor((p.x + R) / TILE); tx++)
       for (let ty = Math.floor((-p.z - R) / TILE); ty <= Math.floor((-p.z + R) / TILE); ty++) {
@@ -142,12 +169,36 @@ varying vec3 vBundW;`)
         if (d < R && (d < RIDGE_R || (this.trees && bayNui(x, y)))) candidates.push({ tx, ty, d });
       }
     candidates.sort((a, b) => a.d - b.d);
-    let built = 0;
+    const keepKeys = new Set();
     for (const { tx, ty, d } of candidates.slice(0, MAX_TILES)) {
-      const key = `${tx}_${ty}`; let entry = this.tiles.get(key);
-      if (entry && !entry.ridges && d < RIDGE_R && built < 1) { this.dispose(entry); entry = null; }   // came close: add ridges
-      if (!entry && built < 1) { entry = this.build(tx, ty, d < RIDGE_R + 150); this.tiles.set(key, entry); built++; }
+      const key = `${tx}_${ty}`; keepKeys.add(key);
+      let entry = this.tiles.get(key);
+      const wantRidges = d < RIDGE_R + 150;
+      if (entry && !entry.ridges && d < RIDGE_R) {
+        if (!this.jobs.has(key)) this.jobs.set(key, { tx, ty, d, ridges: true, replace: true, steps: this.buildSteps(tx, ty, true) });
+      } else if (!entry) {
+        if (!this.jobs.has(key)) this.jobs.set(key, { tx, ty, d, ridges: wantRidges, replace: false, steps: this.buildSteps(tx, ty, wantRidges) });
+        else this.jobs.get(key).d = d;
+      }
       if (entry) { entry.mesh.visible = true; entry.used = this.frame; }
+    }
+    for (const k of this.jobs.keys()) if (!keepKeys.has(k)) this.jobs.delete(k);
+    if (this.jobs.size) {
+      const deadline = performance.now() + 2.5;
+      const order = [...this.jobs.entries()].sort((a, b) => a[1].d - b[1].d);
+      for (const [key, job] of order) {
+        let r;
+        while (performance.now() < deadline && !(r = job.steps.next()).done);
+        if (r && r.done) {
+          this.jobs.delete(key);
+          const old = this.tiles.get(key);
+          if (old) this.dispose(old);
+          r.value.mesh.visible = true;
+          r.value.used = this.frame;
+          this.tiles.set(key, r.value);
+        }
+        if (performance.now() >= deadline) break;
+      }
     }
     if (this.tiles.size > MAX_TILES) {
       const old = [...this.tiles.entries()].filter(([, t]) => !t.mesh.visible).sort((a, b) => a[1].used - b[1].used);

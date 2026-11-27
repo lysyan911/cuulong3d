@@ -104,7 +104,9 @@ const DYN_MIN = 0.7;
 const DYN_GPU = [8, 13];          // ms of GPU time for the picture: below -> finer, above -> coarser
 
 export class RenderPipeline {
-  constructor(renderer, scene, camera, shadows, { mobile = false, reflection = null } = {}) {
+  constructor(renderer, scene, camera, shadows, { mobile = false, reflection = null, tier = null } = {}) {
+    this.tier = tier;
+    this.dynMin = tier?.dynMin ?? DYN_MIN;
     this.dyn = { scale: 1, ext: renderer.getContext().getExtension('EXT_disjoint_timer_query_webgl2'), q: null, pending: [],
                  ms: [], last: performance.now(), changed: performance.now(), cap: null };
     this.reflection = reflection;
@@ -129,11 +131,17 @@ export class RenderPipeline {
   async setMode(name) {
     const q = QUALITY_MODES[name] || QUALITY_MODES.good;
     this.mode = name;
-    this.shadows.setQuality(q.shadowMap);
-    if (this.reflection) this.reflection.setQuality(q.reflection);
+    const isLow = this.tier?.tier === 'low';
+    const smSize = name === 'good' && isLow ? Math.min(q.shadowMap, this.tier.shadowMap || 1024) : q.shadowMap;
+    this.shadows.setQuality(smSize);
+    if (this.reflection) {
+      const rScale = name === 'good' && isLow ? Math.min(q.reflection, this.tier.reflectionScale || 0.25) : q.reflection;
+      const rInt = name === 'cinematic' ? 2 : (this.tier?.reflectionInterval || 3);
+      this.reflection.setQuality(rScale, rInt);
+    }
     this.pixelRatio = Math.min(devicePixelRatio, q.pixelRatio);
     if (this.composer) { this.composer.dispose(); this.composer = null; }
-    if (!q.post) return;
+    if (!q.post) { this.applySize(); return; }
     const AOPass = q.ao ? await this.loadAO() : null;
     if (this.mode !== name) return;                       // switched again while loading
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: AOPass ? 0 : 4 });
@@ -226,13 +234,17 @@ export class RenderPipeline {
       D.ms = [];
       return;
     }
-    if (now - D.changed < (D.ext ? 1000 : 4000) || D.ms.length < 20) return;
+    if (now - D.changed < (D.ext ? 900 : 1200) || D.ms.length < 15) return;
     const sorted = D.ms.sort((a, b) => a - b), med = sorted[sorted.length >> 1];
     D.ms = [];
     let k = D.scale;
+    const isLow = this.tier?.tier === 'low';
     if (D.ext) k = med > DYN_GPU[1] ? k - 0.1 : med < DYN_GPU[0] ? k + 0.1 : k;
-    else k = med > 21 ? k - 0.1 : med < 17.5 && now - D.changed > 15000 ? k + 0.1 : k;   // 60 fps for 15 s: try finer
-    k = Math.round(Math.min(1, Math.max(DYN_MIN, k)) * 10) / 10;
+    else {
+      const hiMs = isLow ? 28 : 21, loMs = isLow ? 20 : 17.5;
+      k = med > hiMs ? k - 0.1 : med < loMs && now - D.changed > 8000 ? k + 0.1 : k;
+    }
+    k = Math.round(Math.min(1, Math.max(this.dynMin, k)) * 10) / 10;
     if (k !== D.scale) { D.scale = k; D.changed = now; this.limitPixelRatio(D.cap); }
   }
 }

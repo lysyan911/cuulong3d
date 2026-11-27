@@ -12,8 +12,8 @@ import * as THREE from 'three';
 export const HIDDEN_LAYER = 1;
 // per-instance items of other layers (hero houses, landmarks): { version, items: [{ box, shown(), setHidden(h) }] }
 export const OCC_SOURCES = [];
-const BUDGET = 700;                  // queries per frame
-const FRESH = 3;                     // frames a result stays valid
+const BUDGET = 220;                  // queries per frame (round-robin across items)
+const FRESH = 5;                     // frames a result stays valid
 
 const VS = `#version 300 es
 in vec3 aPos;
@@ -38,6 +38,9 @@ export class OcclusionCuller {
     this.items = new Map();
     this.frame = 0;
     this.jumpFrame = 0;
+    this.jumped = false;
+    this.cursor = 0;
+    this.itemList = [];
     this.enabled = true;
     this.stats = { items: 0, tested: 0, hidden: 0 };
     this.lastPos = new THREE.Vector3(1e9, 0, 0);
@@ -92,7 +95,8 @@ export class OcclusionCuller {
     }
     this.versions = OCC_SOURCES.map((src) => src.version);
     for (const [o, it] of this.items) if (!seen.has(o)) { if (it.query) this.gl.deleteQuery(it.query); this.items.delete(o); }
-    this.stats.items = this.items.size;
+    this.itemList = [...this.items.values()];
+    this.stats.items = this.itemList.length;
   }
 
   setHidden(it, hidden) {
@@ -110,18 +114,23 @@ export class OcclusionCuller {
   /** Before rendering: hide what the last results say is hidden. */
   apply() {
     this.frame++;
-    if (this.frame % 30 === 1 || OCC_SOURCES.some((src, k) => src.version !== this.versions?.[k])) this.rescan();
+    if (!this.enabled) { this.stats.hidden = 0; return; }
+    if (this.frame % 90 === 1 || OCC_SOURCES.some((src, k) => src.version !== this.versions?.[k])) this.rescan();
     const cam = this.camera, dir = this.c;
     cam.getWorldDirection(dir);
     const pm = cam.projectionMatrix.elements;                // (zoom, resize: the view's shape changed)
     const jump = cam.position.distanceTo(this.lastPos) > 40 || dir.dot(this.lastDir) < 0.94 || pm[0] !== this.lastP0 || pm[5] !== this.lastP5;
+    this.jumped = jump;
     this.lastPos.copy(cam.position);
     this.lastDir.copy(dir);
     this.lastP0 = pm[0]; this.lastP5 = pm[5];
     let hidden = 0;
-    for (const it of this.items.values()) {
-      if (jump) { it.at = -99; this.jumpFrame = this.frame; }   // results from another view: draw everything once
-      const h = this.enabled && !it.result && this.frame - it.at <= FRESH;
+    if (jump) this.jumpFrame = this.frame;
+    const list = this.itemList;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (jump) it.at = -99;   // results from another view: draw everything once
+      const h = !it.result && this.frame - it.at <= FRESH;
       if (h !== it.hidden) this.setHidden(it, h);
       if (h) hidden++;
     }
@@ -130,9 +139,11 @@ export class OcclusionCuller {
 
   /** After rendering: read finished queries and test the boxes against this frame's depth. */
   query() {
-    if (!this.enabled) return;
+    if (!this.enabled || this.jumped || this.camera.position.y > 2500) { this.stats.tested = 0; return; }
     const target = this.getTarget();
     if (target === undefined) return;
+    const list = this.itemList, total = list.length;
+    if (!total) { this.stats.tested = 0; return; }
     const gl = this.gl, r = this.renderer, cam = this.camera;
     r.setRenderTarget(target);
     gl.useProgram(this.prog);
@@ -148,7 +159,9 @@ export class OcclusionCuller {
     this.frustum.setFromProjectionMatrix(this.vp);
     const p = cam.position;
     let n = 0;
-    for (const it of this.items.values()) {
+    const start = this.cursor % total;
+    for (let step = 0; step < total; step++) {
+      const idx = (start + step) % total, it = list[idx];
       if (it.query && it.pending) {
         if (!gl.getQueryParameter(it.query, gl.QUERY_RESULT_AVAILABLE)) continue;
         it.result = gl.getQueryParameter(it.query, gl.QUERY_RESULT) > 0 || it.issued < this.jumpFrame;
@@ -176,6 +189,7 @@ export class OcclusionCuller {
       it.pending = true;
       it.issued = this.frame;
       n++;
+      this.cursor = idx + 1;
     }
     this.stats.tested = n;
     gl.bindVertexArray(null);

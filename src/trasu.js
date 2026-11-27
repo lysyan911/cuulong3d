@@ -182,13 +182,22 @@ export class TraSuLayer {
     this.boardwalk.add(new THREE.Mesh(mergeGeometries(deck),new THREE.MeshStandardMaterial({...photoMaps('models','wooden_rough_planks'),color:0xd3c6ab,roughness:1})),
                        new THREE.Mesh(mergeGeometries(poles),new THREE.MeshStandardMaterial({color:0x5d6642,roughness:1})));
   }
+  preload() {
+    if(this.built)return Promise.resolve();
+    if(!this.building)this.building=this.build().catch(e=>{this.building=null;console.warn('Trà Sư detail unavailable',e);});
+    return this.building;
+  }
   update(camera) {
-    const local=camera.position.clone().sub(this.group.position),near=Math.hypot(local.x,local.z)<5200 && camera.position.y<5000;
+    const lx=camera.position.x-this.group.position.x,lz=camera.position.z-this.group.position.z;
+    const d2=lx*lx+lz*lz;
     if(!this.group.visible)return;
+    const near=d2<5200*5200 && camera.position.y<5000;
     this.content.visible=near;
+    if(d2<8500*8500 && !this.built){this.lastCamera=camera;this.preload();}
     if(!near)return;
+    this.lastCamera=camera;
     // Child layer visibility is controlled independently by the main UI.
-    if(!this.built){if(!this.building)this.building=this.build(local).catch(e=>console.warn('Trà Sư detail unavailable',e));return;}
+    if(!this.built){this.preload();return;}
     this.forest.update(camera);
     this.detail.visible=true;                  // canopy birds remain visible from the air; plants have their own range
     const time=this.shared.uTime.value;

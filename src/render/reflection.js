@@ -24,7 +24,11 @@ export class WaterReflection {
     this.range = range;              // how far the reflection camera sees (scene m)
     this.maxHeight = maxHeight;      // above this height over the water, no reflection pass
     this.scale = 0;
+    this.interval = 3;
+    this.wasFlying = false;
     this.frame = 0;
+    this.cachedHide = null;
+    this.cachedHideFrame = -999;
     this.lastView = new THREE.Matrix4();
     this.lastY = NaN;
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
@@ -32,6 +36,7 @@ export class WaterReflection {
     this.cam.matrixAutoUpdate = true;
     this.clear = new THREE.Color();
     this.v = new THREE.Vector3();
+    this.p = new THREE.Vector3();
     this.q = new THREE.Vector4();
     this.plane = new THREE.Vector4();
     this.size = new THREE.Vector2();
@@ -41,26 +46,29 @@ export class WaterReflection {
   }
 
   /** scale of the screen resolution (0 = off). */
-  setQuality(scale) { this.scale = scale; if (!scale) GLOBALS.uRefl.value.x = 0; }
+  setQuality(scale, interval = this.interval) {
+    this.scale = scale;
+    this.interval = interval;
+    if (!scale) GLOBALS.uRefl.value.x = 0;
+  }
 
   /**
    * @param waterY  scene height of the water surface near the view
    * @param hide    objects to hide during the pass (sky dome, overlays)
+   * @param flying  true while camera is flying between places (throttles redraw rate; full rate on settle)
    */
-  update(camera, waterY, hide = []) {
-    // groups to hide that hold a model which should still reflect (REFLECT_ALWAYS): hide their other parts instead
-    if (REFLECT_ALWAYS.size) {
-      const keep = (o) => REFLECT_ALWAYS.has(o.name);
-      const has = (o) => keep(o) || o.children.some(has);
-      const expand = (o) => (!has(o) ? [o] : keep(o) ? [] : o.children.flatMap(expand));
-      hide = hide.flatMap(expand);
-    }
+  update(camera, waterY, hide = [], flying = false) {
     const R = GLOBALS.uRefl.value;
     const h = camera.position.y - waterY;
-    if (!this.scale || !(h > 0) || h > this.maxHeight) { R.x = 0; this.lastY = NaN; return; }
-    // a still view keeps its picture (redrawn every 3rd frame for boats and swaying trees)
+    if (!this.scale || !(h > 0) || h > this.maxHeight) { R.x = 0; this.lastY = NaN; this.wasFlying = flying; return; }
     this.frame++;
-    if (R.x === 1 && waterY === this.lastY && this.lastView.equals(camera.matrixWorld) && this.frame % 3 !== 0) return;
+    const justSettled = this.wasFlying && !flying;
+    this.wasFlying = flying;
+    // While flying fast, refresh reflections every 3rd frame; when still, every `interval` frames; immediately on settle.
+    if (!justSettled && R.x === 1 && waterY === this.lastY) {
+      if (flying && this.frame % 3 !== 0) return;
+      if (!flying && this.lastView.equals(camera.matrixWorld) && this.frame % this.interval !== 0) return;
+    }
     this.lastView.copy(camera.matrixWorld);
     this.lastY = waterY;
     const r = this.renderer;
@@ -84,7 +92,7 @@ export class WaterReflection {
     // oblique near plane = the water plane, so nothing below the water is drawn (Lengyel; as in three's Reflector)
     const off = 0.4;                                                   // just above the water: no fighting with it
     const n = this.v.set(0, 1, 0).transformDirection(cam.matrixWorldInverse);
-    const p = new THREE.Vector3(0, waterY + off, 0).applyMatrix4(cam.matrixWorldInverse);
+    const p = this.p.set(0, waterY + off, 0).applyMatrix4(cam.matrixWorldInverse);
     this.plane.set(n.x, n.y, n.z, -p.dot(n));
     const pm = cam.projectionMatrix.elements;
     const q = this.q.set((Math.sign(this.plane.x) + pm[8]) / pm[0], (Math.sign(this.plane.y) + pm[9]) / pm[5], -1,
@@ -99,14 +107,24 @@ export class WaterReflection {
 
     const shadowAuto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
-    if (!this.bulk || this.frame % 60 === 0) {
+    if (!this.bulk || this.frame - this.cachedHideFrame >= 60) {
+      this.cachedHideFrame = this.frame;
       this.bulk = [];
       this.scene.traverse((o) => { if (o.isMesh && (o.userData.noShadow || o.userData.noReflect)) this.bulk.push(o); });
+      if (REFLECT_ALWAYS.size) {
+        const keep = (o) => REFLECT_ALWAYS.has(o.name);
+        const has = (o) => keep(o) || o.children.some(has);
+        const expand = (o) => (!has(o) ? [o] : keep(o) ? [] : o.children.flatMap(expand));
+        this.cachedHide = [...new Set(hide.flatMap(expand).concat(this.bulk))];
+      } else {
+        this.cachedHide = [...new Set(hide.concat(this.bulk))];   // (no duplicates: the sky is in both and stayed hidden)
+      }
     }
-    hide = hide.concat(this.bulk);
+    const skip = this.cachedHide;
     for (const f of this.hooks) f(true);              // e.g. detailed models swap to their light versions
-    const vis = hide.map((o) => o.visible);
-    hide.forEach((o) => { o.visible = false; });
+    const vis = new Uint8Array(skip.length);
+    for (let i = 0; i < skip.length; i++) vis[i] = skip[i].visible ? 1 : 0;   // (record all first, then hide)
+    for (let i = 0; i < skip.length; i++) skip[i].visible = false;
     const prevTarget = r.getRenderTarget(), prevAlpha = r.getClearAlpha();
     r.getClearColor(this.clear);
     r.setRenderTarget(this.target);
@@ -115,7 +133,7 @@ export class WaterReflection {
     r.render(this.scene, cam);
     r.setRenderTarget(prevTarget);
     r.setClearColor(this.clear, prevAlpha);
-    hide.forEach((o, i) => { o.visible = vis[i]; });
+    for (let i = 0; i < skip.length; i++) skip[i].visible = vis[i] === 1;
     for (const f of this.hooks) f(false);
     r.shadowMap.autoUpdate = shadowAuto;
     GLOBALS.uReflMap.value = this.target.texture;

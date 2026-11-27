@@ -6,8 +6,9 @@
 //                    real rivers and canals (inst/water_*.bin), sized to each waterway, bobbing on the water
 // Models load the first time they are needed. Each model is merged per material and drawn instanced.
 import * as THREE from 'three';
-import { warm } from './render/warmup.js';
+import { warm, applyShadowFlags } from './render/warmup.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OCC_SOURCES } from './render/occlusion.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -24,8 +25,10 @@ import { RiverPlace } from './river-places.js';
 const MODELS = 'models/';
 // (Claude Code) cloud shade and rain wetness on the models too, as on the terrain and houses (render/atmosphere.js)
 function weathered(mat) {
-  if (mat.isMeshStandardMaterial && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile)
+  if (mat.isMeshStandardMaterial && mat.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) {
     mat.onBeforeCompile = (sh) => patchCloudShadow(sh, cloudUniforms());
+    mat.customProgramCacheKey = () => 'cuulong-cloud-std-v1';
+  }
   return mat;
 }
 // footprint (m): x = across the front, z = front to back (from the model manifests)
@@ -56,7 +59,7 @@ const BOAT = {   // length, beam, speed (m/s)
 
 // ---------------------------------------------------------------- model library
 class Library {
-  constructor() { this.loader = new GLTFLoader(); this.models = new Map(); this.surfaceMaps = new Map(); }
+  constructor() { this.loader = new GLTFLoader(); this.loader.setMeshoptDecoder(MeshoptDecoder); this.models = new Map(); this.surfaceMaps = new Map(); }
   /** Returns the model if loaded, else starts loading it and returns null. */
   get(id) {
     const m = this.models.get(id);
@@ -117,9 +120,11 @@ class Instanced {
     this.meshes = model.parts.map(({ geometry, material }) => {
       const m = new THREE.InstancedMesh(geometry, material, cap);
       m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
       m.count = 0;
       m.visible = false;
       m.raycast = () => {};
+      applyShadowFlags(m);
       parent.add(m);
       return m;
     });
@@ -169,7 +174,7 @@ const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
 // ---------------------------------------------------------------- props layer
 export class PropsLayer {
-  constructor(meta, terrain, houses, shared, { heroR = 300, boatR = 2500, heroCap = 40, boatCap = 160 } = {}) {
+  constructor(meta, terrain, houses, shared, { heroR = 300, boatR = 2500, heroCap = 40, boatCap = 160, boatEvery = 1 } = {}) {
     this.meta = meta;
     this.terrain = terrain;
     this.houses = houses;
@@ -178,6 +183,9 @@ export class PropsLayer {
     this.boatR = boatR;
     this.heroCap = heroCap;
     this.boatCap = boatCap;
+    this.boatEvery = boatEvery;
+    this.boatFrame = 0;
+    this.boatsCleared = true;
     this.lib = new Library();
     this.group = new THREE.Group();          // detailed houses + landmarks (Buildings layer)
     this.group.name = 'props';
@@ -332,7 +340,19 @@ export class PropsLayer {
   }
 
   updateBoats(camera) {
-    const p = camera.position, t = this.shared.uTime.value, ex = this.meta.vert_exag, R = this.boatR;
+    const p = camera.position, R = this.boatR;
+    if (p.y > R + 500) {
+      if (!this.boatsCleared) {
+        this.wakes = [];
+        for (const id of Object.keys(BOAT)) this.inst.get(id)?.set([]);
+        this.boatsCleared = true;
+      }
+      return;
+    }
+    this.boatFrame++;
+    if (this.boatEvery > 1 && this.boatFrame % this.boatEvery !== 0 && !this.boatsCleared) return;
+    this.boatsCleared = false;
+    const t = this.shared.uTime.value, ex = this.meta.vert_exag;
     const out = {};
     this.wakes = [];                                                     // moving boats, for their wakes (waterlife.js)
     // boats out of view are not drawn (they move every frame, so they are not in the occlusion culling)
@@ -423,17 +443,17 @@ export class PropsLayer {
     }
   }
 
-  update(camera) {
+  update(camera, fastMoving = false) {
     const p = camera.position;
     for (const layer of this.placeLayers) layer.update(camera);
-    if (this.group.visible) this.updateHouses(camera, p);
+    if (this.group.visible) this.updateHouses(camera, p, fastMoving);
     if (this.boatGroup.visible) this.updateBoats(camera);
   }
 
-  updateHouses(camera, p) {
-    // detailed houses: re-pick when the camera has moved or every ~half second
+  updateHouses(camera, p, fastMoving = false) {
+    // detailed houses: re-pick when the camera has moved or every ~half second (skipped at high altitude or fast flyover)
     this.frame = (this.frame || 0) + 1;
-    if (!this.lastPick || this.lastPick.distanceTo(p) > 20 || this.frame % 30 === 0) {
+    if (!fastMoving && p.y < this.heroR + 400 && (!this.lastPick || this.lastPick.distanceTo(p) > 20 || this.frame % 30 === 0)) {
       this.pickHouses(camera);
       this.lastPick ||= new THREE.Vector3();
       this.lastPick.copy(p);

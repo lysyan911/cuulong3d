@@ -61,11 +61,17 @@ async function inflate(url) {
 export class SurfaceMap {
   constructor(meta,groups,levels) {
     this.meta=meta;this.groups=groups;this.levels=levels;
-    this.res=meta.surface.res_m;this.n=meta.surface.group_px;
+    this.res=meta.surface.res_m;this.invRes=1/this.res;this.n=meta.surface.group_px;
+    this.gxN=meta.groups[0];this.gyN=meta.groups[1];
+    this.w=this.gxN*this.n;this.h=this.gyN*this.n;
     this.span=meta.group*meta.grid_res_m;
-    this.left=-meta.width_m/2+meta.grid_res_m/2;
-    this.top=meta.height_m/2-meta.grid_res_m/2;
+    this.halfW=meta.width_m*0.5;this.halfH=meta.height_m*0.5;
+    this.invGridRes=1/meta.grid_res_m;this.cols=meta.cols;this.rows=meta.rows;
+    this.bankH=meta.surface.bank_height_m;
+    this.left=-this.halfW+meta.grid_res_m*0.5;
+    this.top=this.halfH-meta.grid_res_m*0.5;
     this.rejectedHouses=0;
+    this._lastWater=0;
   }
   static async load(meta,dataUrl) {
     const groups=[];
@@ -81,47 +87,86 @@ export class SurfaceMap {
     return new SurfaceMap(meta,groups,levels);
   }
   pixel(col,row,channel) {
-    const w=this.meta.groups[0]*this.n,h=this.meta.groups[1]*this.n;
-    col=clamp(col,0,w-1);row=clamp(row,0,h-1);
-    const gx=Math.floor(col/this.n),gy=Math.floor(row/this.n);
-    return this.groups[gy][gx][((row%this.n)*this.n+col%this.n)*3+channel];
+    const n=this.n;
+    if(col<0) col=0; else if(col>=this.w) col=this.w-1;
+    if(row<0) row=0; else if(row>=this.h) row=this.h-1;
+    const gx=(col/n)|0,gy=(row/n)|0;
+    return this.groups[gy][gx][((row-gy*n)*n+(col-gx*n))*3+channel];
   }
   sample(x,y,channel) {
-    const col=(x-this.left)/this.res-.5,row=(this.top-y)/this.res-.5;
+    const col=(x-this.left)*this.invRes-.5,row=(this.top-y)*this.invRes-.5;
     const j=Math.floor(col),i=Math.floor(row),u=col-j,v=row-i;
+    const n=this.n;
+    if(j>=0 && i>=0 && j<this.w-1 && i<this.h-1) {
+      const gx=(j/n)|0,gy=(i/n)|0,lx=j-gx*n,ly=i-gy*n;
+      if(lx<n-1 && ly<n-1) {
+        const arr=this.groups[gy][gx],o00=(ly*n+lx)*3+channel,o01=o00+n*3;
+        return (arr[o00]*(1-u)+arr[o00+3]*u)*(1-v)+(arr[o01]*(1-u)+arr[o01+3]*u)*v;
+      }
+    }
     const a=this.pixel(j,i,channel),b=this.pixel(j+1,i,channel),c=this.pixel(j,i+1,channel),d=this.pixel(j+1,i+1,channel);
     return (a*(1-u)+b*u)*(1-v)+(c*(1-u)+d*u)*v;
   }
-  waterAt(x,y) { return this.sample(x,y,0)/255; }
-  cropAt(x,y) { return this.sample(x,y,1)/255; }
+  waterAt(x,y) { return this.sample(x,y,0)*(1/255); }
+  cropAt(x,y) { return this.sample(x,y,1)*(1/255); }
   shoreAt(x,y) { return (this.sample(x,y,2)-128)*2; }
   waterHeight(x,y) {
-    const m=this.meta;
-    const col=clamp(Math.round((x+m.width_m/2)/m.grid_res_m-.5),0,m.cols-1);
-    const row=clamp(Math.round((m.height_m/2-y)/m.grid_res_m-.5),0,m.rows-1);
-    return this.levels[row*m.cols+col]/10*m.vert_exag;
+    let col=Math.round((x+this.halfW)*this.invGridRes-.5);
+    let row=Math.round((this.halfH-y)*this.invGridRes-.5);
+    if(col<0) col=0; else if(col>=this.cols) col=this.cols-1;
+    if(row<0) row=0; else if(row>=this.rows) row=this.rows-1;
+    return this.levels[row*this.cols+col]*0.1*this.meta.vert_exag;
   }
   sceneHeight(x,y,raw) {
-    const water=this.waterAt(x,y),distance=this.shoreAt(x,y),level=this.waterHeight(x,y);
-    if (water>=.5) return level;
+    const col=(x-this.left)*this.invRes-.5,row=(this.top-y)*this.invRes-.5;
+    const j=Math.floor(col),i=Math.floor(row),u=col-j,v=row-i;
+    const u1=1-u,v1=1-v,n=this.n;
+    let w255,s255;
+    if(j>=0 && i>=0 && j<this.w-1 && i<this.h-1) {
+      const gx=(j/n)|0,gy=(i/n)|0,lx=j-gx*n,ly=i-gy*n;
+      if(lx<n-1 && ly<n-1) {
+        const arr=this.groups[gy][gx],o00=(ly*n+lx)*3,o01=o00+n*3;
+        w255=(arr[o00]*u1+arr[o00+3]*u)*v1+(arr[o01]*u1+arr[o01+3]*u)*v;
+        this._lastWater=w255*(1/255);
+        if(w255>=127.5) return this.waterHeight(x,y);
+        s255=(arr[o00+2]*u1+arr[o00+5]*u)*v1+(arr[o01+2]*u1+arr[o01+5]*u)*v;
+      } else {
+        w255=(this.pixel(j,i,0)*u1+this.pixel(j+1,i,0)*u)*v1+(this.pixel(j,i+1,0)*u1+this.pixel(j+1,i+1,0)*u)*v;
+        this._lastWater=w255*(1/255);
+        if(w255>=127.5) return this.waterHeight(x,y);
+        s255=(this.pixel(j,i,2)*u1+this.pixel(j+1,i,2)*u)*v1+(this.pixel(j,i+1,2)*u1+this.pixel(j+1,i+1,2)*u)*v;
+      }
+    } else {
+      w255=(this.pixel(j,i,0)*u1+this.pixel(j+1,i,0)*u)*v1+(this.pixel(j,i+1,0)*u1+this.pixel(j+1,i+1,0)*u)*v;
+      this._lastWater=w255*(1/255);
+      if(w255>=127.5) return this.waterHeight(x,y);
+      s255=(this.pixel(j,i,2)*u1+this.pixel(j+1,i,2)*u)*v1+(this.pixel(j,i+1,2)*u1+this.pixel(j+1,i+1,2)*u)*v;
+    }
     const ex=this.meta.vert_exag;
     // Floodplain land sits above water. A narrow, higher crest gives the riverbank relief.
-    const delta=raw<7 ? Math.max(raw,1.05)*ex : raw*ex;
+    const delta=raw<7 ? (raw>1.05 ? raw : 1.05)*ex : raw*ex;
+    const distance=(s255-128)*2;
     if(distance>150 || distance<0) return delta;
-    const bank=(this.meta.surface.bank_height_m+.28*Math.exp(-distance/22))*ex;
-    const fade=1-clamp((distance-60)/90,0,1);
-    return Math.max(delta,level+bank*fade);
+    const level=this.waterHeight(x,y);
+    const bank=(this.bankH+.28*Math.exp(-distance*(1/22)))*ex;
+    const fade=distance<=60 ? 1 : 1-(distance-60)*(1/90);
+    const raised=level+bank*fade;
+    return delta>raised ? delta : raised;
   }
   allowsHouse(x,y,width,depth,angle,style) {
-    const c=Math.cos(angle),s=Math.sin(angle),samples=[];
-    for(const [a,b] of [[0,0],[-.44,-.44],[-.44,.44],[.44,-.44],[.44,.44]]) {
-      const along=b*depth,across=a*width;
-      samples.push(this.waterAt(x+c*along-s*across,y+s*along+c*across));
-    }
-    const wet=samples.filter(v=>v>=.55).length;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    const hw=0.44*width,hd=0.44*depth;
+    const chd=c*hd,shd=s*hd,chw=c*hw,shw=s*hw;
+    const s0=this.waterAt(x,y);
     const stilt=style===4 || style===5;
+    if(!stilt && s0>=.5) return false;
+    let wet=s0>=.55 ? 1 : 0;
+    if(this.waterAt(x-chd+shw,y-shd-chw)>=.55) wet++;
+    if(this.waterAt(x+chd+shw,y+shd-chw)>=.55) wet++;
+    if(this.waterAt(x-chd-shw,y-shd+chw)>=.55) wet++;
+    if(this.waterAt(x+chd-shw,y+shd+chw)>=.55) wet++;
     // Riverside stilts may overhang a mixed bank; none survive in the open river.
     if(stilt) return wet<5 && this.shoreAt(x,y)>-18;
-    return samples[0]<.5 && wet<3;
+    return wet<3;
   }
 }

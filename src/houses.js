@@ -574,6 +574,10 @@ export class HouseLayer extends GroupLayer {
     this.tiles = [];            // { cx, cz, yMin, yMax, ranges: [[style, start, count]], data, meshes, used }
     this.built = 0;
     this.frame = 0;
+    this.maxBuilt = nearR <= 900 ? 6 : 12;
+    this.lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
+    this.warmingCount = 0;
+    this.group.matrixAutoUpdate = false;
   }
 
   async loadCell(gx, gy, url) {
@@ -594,17 +598,26 @@ export class HouseLayer extends GroupLayer {
     const [cx, cy] = groupCentre(this.meta, gx, gy), ex = this.meta.vert_exag;
 
     const iA = new Float32Array(n * 4), iB = new Float32Array(n * 3), iC = new Uint8Array(n * 4);
+    const wet = this.terrain?.wetland, surf = this.terrain?.surface, terr = this.terrain;
+    let sliceT = performance.now();
     for (let i = 0; i < n; i++) {
-      const xx = cx + x[i] / 2, yy = cy + y[i] / 2;
-      const theta = (ang[i] / 256) * Math.PI * 2;
-      const flooded = this.terrain?.wetland && this.terrain.wetland.floodAt(xx, yy) > .65;
+      if ((i & 4095) === 4095 && performance.now() - sliceT > 12) {
+        await new Promise((r) => setTimeout(r, 0));
+        sliceT = performance.now();
+      }
+      const xx = cx + x[i] * 0.5, yy = cy + y[i] * 0.5;
+      const theta = (ang[i] * (1 / 256)) * Math.PI * 2;
+      const flooded = wet && wet.floodAt(xx, yy) > .65;
       const allowed = !flooded && !onRoad.has(x[i] * 65536 + y[i]) &&
-        (!this.terrain?.surface || this.terrain.surface.allowsHouse(xx, yy, w[i] / 4, d[i] / 2, theta, style[i]));
-      const gy_ = (this.terrain ? this.terrain.heightAt(xx, yy) * ex : (g[i] / 10) * ex) - 0.3;
+        (!surf || surf.allowsHouse(xx, yy, w[i] * 0.25, d[i] * 0.5, theta, style[i]));
+      const gy_ = (terr ? terr.heightAt(xx, yy) * ex : (g[i] * 0.1) * ex) - 0.3;
       if (!allowed) this.rejectedWater++;
-      iA.set([cx + x[i] / 2, gy_, -(cy + y[i] / 2), (ang[i] / 256) * Math.PI * 2], i * 4);
-      iB.set([w[i] / 4, d[i] / 2, ht[i] / 4], i * 3);
-      iC.set([style[i], kind[i], (Math.imul(i + 1, 2654435761) ^ Math.imul(gx * 7 + gy, 40503)) >>> 24, allowed ? 0 : 3], i * 4);
+      const o4 = i * 4, o3 = i * 3;
+      iA[o4] = xx; iA[o4 + 1] = gy_; iA[o4 + 2] = -yy; iA[o4 + 3] = theta;
+      iB[o3] = w[i] * 0.25; iB[o3 + 1] = d[i] * 0.5; iB[o3 + 2] = ht[i] * 0.25;
+      iC[o4] = style[i]; iC[o4 + 1] = kind[i];
+      iC[o4 + 2] = (Math.imul(i + 1, 2654435761) ^ Math.imul(gx * 7 + gy, 40503)) >>> 24;
+      iC[o4 + 3] = allowed ? 0 : 3;
     }
     const data = { iA, iB, iC, roof, wall };
 
@@ -630,6 +643,7 @@ export class HouseLayer extends GroupLayer {
       const { geometry } = this.instanced(this.models.far, data, first, start - first);
       geometry.boundingSphere = T.sphere;
       T.far = new THREE.Mesh(geometry, this.matFar);
+      T.far.matrixAutoUpdate = false;
       T.far.raycast = () => {};
       T.far.userData.occBox = this.box(T.cx, T.cz, this.tileM / 2, T);        // occlusion culling (render/occlusion.js)
       T.far.userData.noShadow = true;            // far houses are hidden where shadows are drawn
@@ -728,6 +742,7 @@ export class HouseLayer extends GroupLayer {
   /** The building kit has loaded: rebuild the detailed tiles with it. */
   setBuildingKit(kit) {
     this.buildingKit = kit;
+    this.lastCam.set(Infinity, Infinity, Infinity);
     for (const T of this.tiles) if (T.meshes) this.disposeTile(T);
   }
 
@@ -737,21 +752,25 @@ export class HouseLayer extends GroupLayer {
   *buildTileSteps(T) {
     if (this.buildingKit?.ready && !T.kitSel) this.assignKit(T);
     const grp = new THREE.Group();
+    grp.matrixAutoUpdate = false;
     const cw = this.tileM / CELLS;
     for (const c of T.cells) {
       yield;
       const cg = new THREE.Group();
+      cg.matrixAutoUpdate = false;
       cg.userData.sphere = c.sphere;
       cg.userData.occBox = this.box(c.sphere.center.x, c.sphere.center.z, cw / 2, T);
       for (const [s, start, count] of c.parts) {
         const { geometry } = this.instanced(this.models.near[s], T.data, start, count);
         geometry.boundingSphere = c.sphere;
         const m = new THREE.Mesh(geometry, this.matNear);
+        m.matrixAutoUpdate = false;
         m.raycast = () => {};
         cg.add(m);
       }
       // roof kit for the flat roofs of the block (tube houses, blocks), shown closer in
       const kit = new THREE.Group(), D = T.data;
+      kit.matrixAutoUpdate = false;
       const flat = c.parts.filter(([s]) => s === STYLE.tube || s === STYLE.block).flatMap(([, start, count]) =>
         Array.from({ length: count }, (_, j) => start + j)).filter((i) => D.iB[i * 3 + 1] >= 6 && D.iC[i * 4 + 3] !== 4);
       for (const [name, { geo, test }] of Object.entries(this.models.kit)) {
@@ -761,6 +780,7 @@ export class HouseLayer extends GroupLayer {
         const geometry = this.gathered(geo, D, list);
         geometry.boundingSphere = c.sphere;
         const m = new THREE.Mesh(geometry, this.matNear);
+        m.matrixAutoUpdate = false;
         m.raycast = () => {};
         kit.add(m);
       }
@@ -773,6 +793,7 @@ export class HouseLayer extends GroupLayer {
         const geometry = this.gathered(this.models.kit.flag.geo, D, list, sel);
         geometry.boundingSphere = c.sphere;
         const m = new THREE.Mesh(geometry, this.matNear);
+        m.matrixAutoUpdate = false;
         m.raycast = () => {};
         kit.add(m);
       }
@@ -795,6 +816,7 @@ export class HouseLayer extends GroupLayer {
         const K = this.buildingKit, mesh = (geometry, mat, parent, sphere) => {
           geometry.boundingSphere = sphere;
           const m = new THREE.Mesh(geometry, mat);
+          m.matrixAutoUpdate = false;
           m.raycast = () => {};
           parent.add(m);
         };
@@ -802,6 +824,7 @@ export class HouseLayer extends GroupLayer {
         cg.userData.kitNear = [];
         for (const [key, byModel] of subs) {
           const sg = new THREE.Group();
+          sg.matrixAutoUpdate = false;
           sg.userData.sphere = new THREE.Sphere(new THREE.Vector3(x0 + (key % KIT_SUB + 0.5) * sw, c.sphere.center.y,
                                                                   z0 + (Math.floor(key / KIT_SUB) + 0.5) * sw), sw * 0.75 + 40);
           sg.userData.occBox = this.box(sg.userData.sphere.center.x, sg.userData.sphere.center.z, sw / 2, T);
@@ -820,6 +843,7 @@ export class HouseLayer extends GroupLayer {
       const { geometry } = this.instanced(this.models.far, T.data, c.start, c.count);
       geometry.boundingSphere = c.sphere;
       const f = new THREE.Mesh(geometry, this.matFar);
+      f.matrixAutoUpdate = false;
       f.raycast = () => {};
       f.userData.noShadow = true;
       f.userData.far = true;
@@ -832,7 +856,6 @@ export class HouseLayer extends GroupLayer {
       const list = m.isMesh && m.geometry.userData.list, a = list && m.geometry.attributes.iC;
       if (a) { for (let j = 0; j < list.length; j++) a.array[j * 4 + 3] = T.data.iC[list[j] * 4 + 3]; a.needsUpdate = true; }
     });
-    this.group.add(grp);
     T.meshes = grp;
     this.built++;
   }
@@ -891,9 +914,11 @@ export class HouseLayer extends GroupLayer {
     return matched;
   }
 
-  update(camera) {
+  update(camera, fastMoving = false) {
     this.frame++;
     const p = camera.position, half = this.tileM / 2, reach = this.nearR + 50;
+    if (!this.jobs.size && !this.warmingCount && p.distanceToSquared(this.lastCam) < 4 && this.frame % 30 !== 0) return;
+    this.lastCam.copy(p);
     for (const T of this.tiles) {
       const dx = Math.max(Math.abs(p.x - T.cx) - half, 0), dz = Math.max(Math.abs(p.z - T.cz) - half, 0);
       const dy = p.y > T.yMax ? p.y - T.yMax : p.y < T.yMin ? T.yMin - p.y : 0;
@@ -903,10 +928,11 @@ export class HouseLayer extends GroupLayer {
       T.dist = dist;
       if (near) {
         if (!T.meshes || T.warming) {               // being built in steps (below) / compiled; the far copies stand in
-          if (!this.jobs.has(T)) this.jobs.set(T, this.buildTileSteps(T));
+          if (!fastMoving && !this.jobs.has(T)) this.jobs.set(T, this.buildTileSteps(T));
           T.used = this.frame;
           continue;
         }
+        if (!T.meshes.parent) this.group.add(T.meshes);
         T.meshes.visible = true;
         T.far.visible = false;                    // drawn per block instead
         for (const cg of T.meshes.children) {     // detailed blocks within reach; simple ones unless fully within it
@@ -924,23 +950,26 @@ export class HouseLayer extends GroupLayer {
         T.used = this.frame;
       } else if (T.meshes) {
         T.meshes.visible = false;
+        if (T.meshes.parent) this.group.remove(T.meshes);   // keep cached off-scene so updateMatrixWorld/traversals skip it
       }
     }
-    // run the tile builds ~4 ms per frame, nearest first (a town tile took up to ~40 ms in one go)
-    const deadline = performance.now() + 4;
-    for (const [T, steps] of [...this.jobs].sort((a, b) => a[0].dist - b[0].dist)) {
-      if (T.dist > reach * 2) { this.jobs.delete(T); continue; }
-      let r;
-      while (performance.now() < deadline && !(r = steps.next()).done);
-      if (r && r.done) {
-        this.jobs.delete(T); T.meshes.visible = false; T.warming = true;
-        warm(T.meshes).then(() => { T.warming = false; });     // shown once its shaders are ready
+    // run the tile builds ~2.5 ms per frame, nearest first (paused during high-speed flyovers)
+    if (!fastMoving && this.jobs.size) {
+      const deadline = performance.now() + 2.5;
+      for (const [T, steps] of [...this.jobs].sort((a, b) => a[0].dist - b[0].dist)) {
+        if (T.dist > reach * 2) { this.jobs.delete(T); continue; }
+        let r;
+        while (performance.now() < deadline && !(r = steps.next()).done);
+        if (r && r.done) {
+          this.jobs.delete(T); T.meshes.visible = false; T.warming = true; this.warmingCount++;
+          warm(T.meshes).then(() => { T.warming = false; this.warmingCount--; this.lastCam.set(Infinity, Infinity, Infinity); });     // shown once its shaders are ready
+        }
+        if (performance.now() >= deadline) break;
       }
-      if (performance.now() >= deadline) break;
     }
-    if (this.built > 24) {                       // free the least recently used tiles
+    if (this.built > this.maxBuilt) {                       // free the least recently used tiles
       const old = this.tiles.filter((T) => T.meshes && T.used < this.frame).sort((a, b) => a.used - b.used);
-      for (const T of old.slice(0, this.built - 24)) this.disposeTile(T);
+      for (const T of old.slice(0, this.built - this.maxBuilt)) this.disposeTile(T);
     }
   }
 }

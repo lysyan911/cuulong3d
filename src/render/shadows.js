@@ -45,14 +45,16 @@ export class SunShadows {
     }
   }
 
-  update(camera, target, scene) {
+  update(camera, target, scene, flying = false) {
     if (!this.enabled) return;
-    if (this.needsAssign || ++this.frame % 45 === 0) { this.assign(scene); this.needsAssign = false; }
+    if (this.needsAssign || ++this.frame % 120 === 0) { this.assign(scene); this.needsAssign = false; }
     const d = camera.position.distanceTo(target);
     const k = 1 - smooth(2500, 5000, d);
     this.sun.shadow.intensity = 0.9 * k * this.strength;           // (weather: weaker under overcast)
     this.sun.shadow.autoUpdate = false;
-    if (k <= 0) return;
+    if (k <= 0) { this.wasFlying = flying; return; }
+    const justSettled = this.wasFlying && !flying;
+    this.wasFlying = flying;
     const S = Math.min(Math.max(d * 0.7, 140), 2600);           // half size of the shadowed square (m)
     const cam = this.sun.shadow.camera;
     cam.left = -S; cam.right = S; cam.top = S; cam.bottom = -S;
@@ -74,9 +76,9 @@ export class SunShadows {
     cam.near = 9000 - S - 1600; cam.far = 9000 + S + 300;
     this.sun.shadow.bias = -(0.03 + texel * 0.4) / (cam.far - cam.near);
     cam.updateProjectionMatrix();
-    // redraw the map when the shadowed square moves or resizes; otherwise only every 4th frame (swaying trees, boats)
+    // redraw when moved (throttled to every 2nd frame while flying, immediate on settle); otherwise every 4th frame
     const moved = c.x !== this.last.x || c.y !== this.last.y || c.z !== this.last.z || S !== this.last.w;
-    if (moved || this.frame % 4 === 0) this.sun.shadow.needsUpdate = true;
+    if (justSettled || (moved && (!flying || this.frame % 2 === 0)) || this.frame % 4 === 0) this.sun.shadow.needsUpdate = true;
     this.last.set(c.x, c.y, c.z, S);
   }
 

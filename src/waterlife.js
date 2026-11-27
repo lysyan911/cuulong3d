@@ -49,9 +49,9 @@ function flowerSpike() {
 }
 
 export class WaterLife {
-  constructor(meta, terrain, props, { mobile = false, time } = {}) {
+  constructor(meta, terrain, props, { mobile = false, time, range = null } = {}) {
     this.meta = meta; this.terrain = terrain; this.surface = terrain.surface; this.props = props;
-    this.R = mobile ? 140 : 260; this.cap = mobile ? 1000 : 4500;   // (rosettes, 42 triangles each)
+    this.R = range ?? (mobile ? 140 : 260); this.cap = mobile ? 800 : 4500;   // (rosettes, 42 triangles each)
     this.cells = new Map(); this.key = '';
     this.group = new THREE.Group(); this.group.name = 'waterlife';
     const sway = { uTime: time };
@@ -69,11 +69,12 @@ export class WaterLife {
     const leafMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0x2f6a1c, roughness: 0.45, side: THREE.DoubleSide });
     leafMat.onBeforeCompile = bob; leafMat.customProgramCacheKey = () => 'cuulong-hyacinth-1';
     const flowerMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-    flowerMat.onBeforeCompile = bob; flowerMat.customProgramCacheKey = () => 'cuulong-hyacinth-flower-1';
+    flowerMat.onBeforeCompile = bob; flowerMat.customProgramCacheKey = () => 'cuulong-hyacinth-1';
     this.leaves = new THREE.InstancedMesh(rosette(), leafMat, this.cap);
     this.flowers = new THREE.InstancedMesh(flowerSpike(), flowerMat, Math.ceil(this.cap / 5));
+    this.group.matrixAutoUpdate = false;
     for (const m of [this.leaves, this.flowers]) {
-      m.count = 0; m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.count = 0; m.frustumCulled = false; m.matrixAutoUpdate = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       Object.assign(m.userData, { receiveOnly: true, noReflect: true });
       this.group.add(m);
     }
@@ -145,8 +146,9 @@ export class WaterLife {
     if (!this.group.visible || !this.surface) return;
     const cp = camera.position, T = this.terrain;
     this.updateWakes(cp);
+    if (cp.y > this.R * 1.5 + 800) { if (this.leaves.count || this.flowers.count) { this.leaves.count = this.flowers.count = 0; this.key = ''; } return; }
     const ground = T.heightAt(cp.x, -cp.z) * this.meta.vert_exag;
-    if (cp.y - ground > this.R * 1.5) { this.leaves.count = this.flowers.count = 0; this.key = ''; return; }
+    if (cp.y - ground > this.R * 1.5) { if (this.leaves.count || this.flowers.count) { this.leaves.count = this.flowers.count = 0; this.key = ''; } return; }
     const R = this.R, i0 = Math.floor((cp.x - R) / CELL), i1 = Math.floor((cp.x + R) / CELL);
     const j0 = Math.floor((-cp.z - R) / CELL), j1 = Math.floor((-cp.z + R) / CELL);
     const want = [];
@@ -156,11 +158,13 @@ export class WaterLife {
     }
     want.sort((a, b) => a[2] - b[2]);
     let built = 0;
+    const deadline = performance.now() + 2;
     for (const [i, j] of want) {
       const k = i + '_' + j;
       if (this.cells.has(k)) continue;
-      if (built++ >= BUILD_PER_FRAME) break;
+      if (built >= BUILD_PER_FRAME || (built > 0 && performance.now() >= deadline)) break;
       this.cells.set(k, this.build(i, j));
+      built++;
     }
     const key = `${i0}_${i1}_${j0}_${j1}_${this.cells.size}`;
     if (key === this.key) return;

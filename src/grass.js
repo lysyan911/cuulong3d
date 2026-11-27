@@ -41,11 +41,11 @@ function tuftGeometry(blades = 11) {
 }
 
 export class GrassLayer {
-  constructor(meta, terrain, textures, { roads3d = null, mobile = false, time } = {}) {
+  constructor(meta, terrain, textures, { roads3d = null, mobile = false, time, range = null } = {}) {
     this.meta = meta; this.terrain = terrain; this.surface = terrain.surface; this.textures = textures;
     this.roads3d = roads3d; this.ex = meta.vert_exag;
-    this.R = mobile ? 60 : 110;
-    this.cap = mobile ? 3000 : 16000;
+    this.R = range ?? (mobile ? 60 : 110);
+    this.cap = mobile ? 2500 : 16000;
     this.cells = new Map(); this.images = new Map(); this.bboxes = new WeakMap();
     this.group = new THREE.Group(); this.group.name = 'grass';
     const geo = tuftGeometry();
@@ -73,10 +73,16 @@ export class GrassLayer {
     mat.customProgramCacheKey = () => 'cuulong-grass-1';
     this.mesh = new THREE.InstancedMesh(geo, mat, this.cap);
     this.mesh.count = 0; this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.group.matrixAutoUpdate = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     Object.assign(this.mesh.userData, { receiveOnly: true, noReflect: true });
     this.group.add(this.mesh);
     this.key = '';
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion();
+    this._up = new THREE.Vector3(0, 1, 0); this._p = new THREE.Vector3(); this._s = new THREE.Vector3();
+    this._matBuf = new Float32Array(PER_CELL * 16);
+    this._tintBuf = new Float32Array(PER_CELL * 4);
   }
 
   // a group's satellite / land-use image on a canvas; pixels are read in 64 px blocks as needed (reading a whole
@@ -152,8 +158,9 @@ export class GrassLayer {
   build(ci, cj) {
     const x0 = ci * CELL, y0 = cj * CELL, S = this.surface, W = this.terrain.wetland;
     const roads = this.roadsNear(x0, y0, x0 + CELL, y0 + CELL);
-    const mats = [], tints = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    const p = new THREE.Vector3(), s = new THREE.Vector3();
+    const m = this._m, q = this._q, up = this._up, p = this._p, s = this._s;
+    const mb = this._matBuf, tb = this._tintBuf;
+    let n = 0;
     for (let i = 0; i < PER_CELL; i++) {
       const r1 = hash12(ci * 7 + i * 13, cj * 11 - i * 5), r2 = hash12(cj * 3 + i * 17, ci * 5 + i * 3), r3 = hash12(i * 29 + ci, i * 31 + cj);
       const x = x0 + r1 * CELL, y = y0 + r2 * CELL;
@@ -167,14 +174,14 @@ export class GrassLayer {
       const a = lu ? lu[3] : 160;
       // greenness of the satellite pixel: dense on green ground, sparse dry grass on bare or brown ground
       // tint: the ground colour (linear), pulled towards fresh grass green on green ground
-      let green = 0.5, tr = 0.09, tg = 0.14, tb = 0.03;
+      let green = 0.5, tr = 0.09, tg = 0.14, tb0 = 0.03;
       if (sat) {
-        const R = sat[0] / 255, G = sat[1] / 255, B = sat[2] / 255;
+        const R = sat[0] * (1 / 255), G = sat[1] * (1 / 255), B = sat[2] * (1 / 255);
         green = Math.min(1, Math.max(0, (G - Math.max(R, B) * 0.95) * 14 + 0.25));
-        tr = R ** 2.2; tg = G ** 2.2; tb = B ** 2.2;
+        tr = R ** 2.2; tg = G ** 2.2; tb0 = B ** 2.2;
         const k = 0.5 * green;
-        tr = tr * (1 - k) + 0.06 * k; tg = tg * (1 - k) + 0.13 * k; tb = tb * (1 - k) + 0.02 * k;
-        tr *= 1.55; tg *= 1.7; tb *= 1.3;
+        tr = tr * (1 - k) + 0.06 * k; tg = tg * (1 - k) + 0.13 * k; tb0 = tb0 * (1 - k) + 0.02 * k;
+        tr *= 1.55; tg *= 1.7; tb0 *= 1.3;
       }
       let density = smooth(0.3, 0.75, green);                                    // grass only where the ground is green
       if (a > 240) density = 1;                                                  // lawn
@@ -184,25 +191,35 @@ export class GrassLayer {
       if (r3 > density) continue;
       let blocked = false;
       for (let k = 0; k < roads.length; k += 5) {
-        const ax = roads[k], ay = roads[k + 1], bx = roads[k + 2], by = roads[k + 3], dx = bx - ax, dy = by - ay;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-        if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < roads[k + 4]) { blocked = true; break; }
+        const ax = roads[k], ay = roads[k + 1], dx = roads[k + 2] - ax, dy = roads[k + 3] - ay;
+        const l2 = dx * dx + dy * dy;
+        let t = l2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const ex = x - ax - dx * t, ey = y - ay - dy * t, cl = roads[k + 4];
+        if (ex * ex + ey * ey < cl * cl) { blocked = true; break; }
       }
       if (blocked) continue;
       const h = this.terrain.heightAt(x, y) * this.ex;
       const size = reed ? 1.6 + r3 * 1.4 : 0.35 + 0.5 * r1 * (0.6 + 0.4 * green);
       p.set(x, h - 0.03, -y); q.setFromAxisAngle(up, r2 * 6.283); s.set(size * (reed ? 0.7 : 1.1), size, size * (reed ? 0.7 : 1.1));
-      m.compose(p, q, s); mats.push(...m.elements);
-      const dry = 1 - green, v = 0.85 + 0.3 * r2;
-      tints.push((tr + dry * 0.025) * v * (reed ? 0.85 : 1), (tg + dry * 0.012) * v * (reed ? 1.1 : 1), tb * v, (r1 + r2 * 7.1) % 1);
+      m.compose(p, q, s);
+      mb.set(m.elements, n * 16);
+      const dry = 1 - green, v = 0.85 + 0.3 * r2, to = n * 4;
+      tb[to] = (tr + dry * 0.025) * v * (reed ? 0.85 : 1);
+      tb[to + 1] = (tg + dry * 0.012) * v * (reed ? 1.1 : 1);
+      tb[to + 2] = tb0 * v;
+      tb[to + 3] = (r1 + r2 * 7.1) % 1;
+      n++;
     }
-    return { mats: new Float32Array(mats), tints: new Float32Array(tints), n: tints.length / 4 };
+    return { mats: mb.slice(0, n * 16), tints: tb.slice(0, n * 4), n };
   }
 
   update(camera) {
     if (!this.group.visible || !this.surface) return;
-    const cp = camera.position, ground = this.terrain.heightAt(cp.x, -cp.z) * this.ex;
-    if (cp.y - ground > this.R * 1.6) { this.mesh.count = 0; this.key = ''; return; }
+    const cp = camera.position;
+    if (cp.y > this.R * 1.6 + 800) { if (this.mesh.count) { this.mesh.count = 0; this.key = ''; } return; }
+    const ground = this.terrain.heightAt(cp.x, -cp.z) * this.ex;
+    if (cp.y - ground > this.R * 1.6) { if (this.mesh.count) { this.mesh.count = 0; this.key = ''; } return; }
     const R = this.R, i0 = Math.floor((cp.x - R) / CELL), i1 = Math.floor((cp.x + R) / CELL);
     const j0 = Math.floor((-cp.z - R) / CELL), j1 = Math.floor((-cp.z + R) / CELL);
     const want = [];
@@ -212,10 +229,11 @@ export class GrassLayer {
     }
     want.sort((a, b) => a[2] - b[2]);
     let built = 0, missing = false;
+    const deadline = performance.now() + 2.5;
     for (const [i, j] of want) {
       const k = i + '_' + j;
       if (this.cells.has(k)) continue;
-      if (built >= BUILD_PER_FRAME) { missing = true; continue; }
+      if (built >= BUILD_PER_FRAME || (built > 0 && performance.now() >= deadline)) { missing = true; continue; }
       this.cells.set(k, this.build(i, j)); built++;
     }
     const key = `${i0}_${i1}_${j0}_${j1}_${this.cells.size}`;

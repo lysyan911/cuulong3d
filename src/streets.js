@@ -145,10 +145,12 @@ const MEDIAN_H = 0.22, ARECA = 3;                       // (roads3d.js median ke
 
 function material(showR = SHOW_R) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
+  const uShowR = { value: showR };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uViewPos = GLOBALS.uViewPos;
+    sh.uniforms.uShowR = uShowR;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform vec3 uViewPos;`)
+      .replace('#include <common>', `#include <common>\nuniform vec3 uViewPos;\nuniform float uShowR;`)
       // white parts take the instance colour (paint); marker colours: shirt / helmet picked per instance; rest as is
       .replace('#include <color_vertex>', `#include <color_vertex>
         #ifdef USE_INSTANCING_COLOR
@@ -164,11 +166,11 @@ function material(showR = SHOW_R) {
           }
         #endif`)
       .replace('#include <project_vertex>', `
-        if (distance(uViewPos, (modelMatrix * instanceMatrix[3]).xyz) > ${showR.toFixed(1)}) transformed = vec3(0.0);
+        if (distance(uViewPos, (modelMatrix * instanceMatrix[3]).xyz) > uShowR) transformed = vec3(0.0);
         #include <project_vertex>`);
     patchCloudShadow(sh, cloudUniforms());
   };
-  mat.customProgramCacheKey = () => 'cuulong-streets-' + showR;
+  mat.customProgramCacheKey = () => 'cuulong-streets-v2';
   return mat;
 }
 
@@ -422,11 +424,13 @@ export class StreetFurniture {
     }
     for (const t of trees) { const c = cellOf(t[0], t[2]); c.trees.push(t); c.y0 = Math.min(c.y0, t[1]); c.y1 = Math.max(c.y1, t[1]); }
     const g = new THREE.Group();
+    g.matrixAutoUpdate = false;
     let nCell = 0;
     yield;
     for (const c of cells.values()) {
       yield;
       const cg = new THREE.Group();
+      cg.matrixAutoUpdate = false;
       const y = sphere.center.y;
       const cs = new THREE.Sphere(new THREE.Vector3(c.x, y, c.z), CELL * 0.75 + 30);
       cg.userData.cell = cs;
@@ -435,13 +439,14 @@ export class StreetFurniture {
       const subs = {};                                     // traffic: own groups, hidden sooner
       for (const k of Object.keys(c.M)) {
         const mesh = new THREE.InstancedMesh(this.models[k], this.mats[RANGE[k] || SHOW_R], c.M[k].length);
+        mesh.matrixAutoUpdate = false;
         c.M[k].forEach((m, i) => mesh.setMatrixAt(i, m));
         if (c.C[k]) c.C[k].forEach((col, i) => mesh.setColorAt(i, new THREE.Color(...col)));
         mesh.boundingSphere = cs.clone();
         mesh.computeBoundingSphere = () => {};
         mesh.raycast = () => {};
         const r = RANGE[k];
-        if (r) { if (!subs[r]) { subs[r] = new THREE.Group(); subs[r].userData.range = r; cg.add(subs[r]); } subs[r].add(mesh); }
+        if (r) { if (!subs[r]) { subs[r] = new THREE.Group(); subs[r].matrixAutoUpdate = false; subs[r].userData.range = r; cg.add(subs[r]); } subs[r].add(mesh); }
         else cg.add(mesh);
       }
       cg.userData.subs = Object.values(subs);
@@ -450,6 +455,7 @@ export class StreetFurniture {
         wg.setAttribute('position', new THREE.Float32BufferAttribute(c.wire, 3));
         wg.boundingSphere = cs.clone();
         const lines = new THREE.LineSegments(wg, this.wireMat);
+        lines.matrixAutoUpdate = false;
         lines.userData.noShadow = true;
         lines.userData.faunaCable = true; // fauna reads the existing sagged cable vertices only
         cg.add(lines);

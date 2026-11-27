@@ -14,6 +14,7 @@ import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { closeTreeModels, outerCloseTreeModels, selectCloseTrees, CLOSE_TREE_RADIUS } from './near-tree-models.js';
 import { nextTreeModels, outerTreeModels, hillWoodlandSpecies, sugarPalmModel } from './near-tree-species.js';
 import { compileTreeExclusions, exclusionsInBounds, treeExcluded } from './tree-exclusions.js';
+import { applyShadowFlags } from './render/warmup.js';
 
 const SPECIES = ['fruit', 'shade', 'coconut', 'areca', 'banana', 'bamboo', 'thotnot', 'tram', 'nipa', 'forest', 'shrub', 'boulder', 'woodlandLobed', 'woodlandLean', 'dau'];
 const NS = SPECIES.length;
@@ -319,7 +320,7 @@ const MODEL_HEIGHT = { fruit: 8, shade: 15, coconut: 13.5, areca: 12, banana: 5,
 
 export class TreeLayer {
   /** terrain: for ground heights; nearR: full trees within (m); farR: sprite trees within (m). */
-  constructor(meta, terrain, shared, { dataUrl = 'data/', nearR = 1000, farR = 6000 } = {}) {
+  constructor(meta, terrain, shared, { dataUrl = 'data/', nearR = 1000, farR = 6000, closeTrees = true, budgetMs = 2.5 } = {}) {
     this.meta = meta;
     this.terrain = terrain;
     this.dataUrl = dataUrl;
@@ -327,6 +328,10 @@ export class TreeLayer {
     this.group.name = 'trees';
     this.nearR = nearR;
     this.farR = farR;
+    this.closeTrees = closeTrees;
+    this.budgetMs = budgetMs;
+    this.nearRowMask = budgetMs <= 1.8 ? 3 : 7;
+    this.midRowMod = budgetMs <= 1.8 ? 12 : 24;
     const atlas = makeAtlas();
     const sp = SPECIES.map((s) => SPRITE[s]);
     this.uniforms = {
@@ -362,6 +367,10 @@ export class TreeLayer {
     this.loading = 0;
     this.frame = 0;
     this.treeExclusions = [];
+    this.jobs = new Map();       // time-sliced mid / near-chunk instance builders
+    this._canvas = null;
+    this._ctx = null;
+    this.group.matrixAutoUpdate = false;
   }
 
   // Optional late-loaded site clearings: rebuild only affected mapped tiles, preserving authored trees.
@@ -375,6 +384,8 @@ export class TreeLayer {
       if (!old.length && !T.treeExclusions.length) continue;
       if (T.midMesh) { this.dispose(T.midMesh); T.midMesh = null; }
       if (T.chunks) { for (const g of T.chunks.values()) this.dispose(g); T.chunks.clear(); }
+      this.jobs.delete(T.key + ':mid');
+      for (let k = 0; k < CH * CH; k++) this.jobs.delete(`${T.key}:${k}`);
       invalidated++;
     }
     this.closePosition.set(Infinity, Infinity, Infinity);
@@ -387,14 +398,16 @@ export class TreeLayer {
     try {
       const blob = await fetch(`${this.dataUrl}trees/t_${T.key}.png`).then((r) => r.blob());
       const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      const cv = document.createElement('canvas');
-      cv.width = bmp.width; cv.height = bmp.height;
-      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      const cv = this._canvas || (this._canvas = document.createElement('canvas'));
+      if (cv.width !== bmp.width || cv.height !== bmp.height) { cv.width = bmp.width; cv.height = bmp.height; this._ctx = null; }
+      const ctx = this._ctx || (this._ctx = cv.getContext('2d', { willReadFrequently: true }));
       ctx.drawImage(bmp, 0, 0);
       const rgba = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
       T.n = bmp.width;
-      T.px = new Uint8Array(T.n * T.n);
-      for (let i = 0; i < T.px.length; i++) T.px[i] = rgba[i * 4];
+      bmp.close();
+      const px = new Uint8Array(T.n * T.n);
+      for (let i = 0; i < px.length; i++) px[i] = rgba[i * 4];
+      T.px = px;
       T.state = 2;
     } catch (e) {
       console.warn('tree tile', T.key, e);
@@ -405,55 +418,78 @@ export class TreeLayer {
 
   // instances: iP (x, y, z, rot), iS (scale, tint, phase, species)
   instances(T, near, chunk = null) {
-    const n = T.n, cell = this.tileM / n, ex = this.meta.vert_exag, P = [], Sv = [], perSpecies = near ? SPECIES.map(() => []) : null;
+    const g = this.instanceSteps(T, near, chunk);
+    let r; while (!(r = g.next()).done);
+    return r.value;
+  }
+
+  // Stepped instance builder so dense tree tiles never stall a frame (budgeted in update()).
+  *instanceSteps(T, near, chunk = null) {
+    const n = T.n, cell = this.tileM / n, ex = this.meta.vert_exag;
+    const perSpecies = near ? SPECIES.map(() => []) : null;
+    const P = near ? null : [];
+    const excl = T.treeExclusions || [], hasExcl = excl.length > 0;
+    const wet = this.terrain.wetland, water = this.terrain.surface;
+    const hasLakes = !!this.terrain.lakeGrid;
+    const terrain = this.terrain;
     const hash = (a, b) => { let h = Math.imul(a, 374761393) ^ Math.imul(b, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
     const add = (x, yN, sp, scale, k) => {
-      if (treeExcluded(T.treeExclusions || [], x, yN)) return;
-      if (this.terrain.wetland && this.terrain.wetland.floodAt(x, yN) > .6) return;
-      const water = this.terrain.surface;
+      if (hasExcl && treeExcluded(excl, x, yN)) return;
+      if (wet && wet.floodAt(x, yN) > .6) return;
       if (water && water.waterAt(x, yN) > 0.65 && water.shoreAt(x, yN) < -12) return;
-      if (this.terrain.inLake?.(x, yN, 3)) return;      // (old dry patches inside a redrawn lake: open water now)
+      if (hasLakes && terrain.inLake(x, yN, 3)) return;      // (old dry patches inside a redrawn lake: open water now)
       // Cached map codes stay unchanged: only the broad forest category gets a stable
-      // lower woodland mix. Explicitly planted tall dÃ¡ÂºÂ§u/sao remain a separate species.
+      // lower woodland mix. Explicitly planted tall dầu/sao remain a separate species.
       if (sp === S.forest) { sp = S[hillWoodlandSpecies(x, yN)]; scale = Math.min(scale, 1.18); }
-      const y = this.terrain.heightAt(x, yN) * ex - 0.2;
+      const y = terrain.heightAt(x, yN) * ex - 0.2;
       const rec = [x, y, -yN, hash(k, 3) * Math.PI * 2, scale, 0.82 + hash(k, 4) * 0.36, hash(k, 5), sp];
-      if (near) perSpecies[sp].push(rec); else { P.push(rec); }
+      if (near) perSpecies[sp].push(rec); else P.push(rec);
     };
     const gx0 = Math.round(T.x0 / cell), gy0 = Math.round(T.y0 / cell);   // global pixel ids for stable hashes
+    const px = T.px;
     if (near) {
       const cs = n / CH, r0 = chunk[1] * cs, c0 = chunk[0] * cs;
-      for (let r = r0; r < r0 + cs; r++) for (let c = c0; c < c0 + cs; c++) {
-        const v = T.px[r * n + c];
-        if (!v) continue;
-        const sp = v - 1, k = (gy0 - r) * 100003 + (gx0 + c);
-        const cnt = Math.floor(DENSITY[sp] + hash(k, 1));
-        for (let j = 0; j < cnt; j++) {
-          const kk = k * 7 + j;
-          add(T.x0 + (c + hash(kk, 8)) * cell, T.y0 - (r + hash(kk, 9)) * cell, sp, 0.75 + hash(kk, 2) * 0.55, kk);
+      for (let r = r0; r < r0 + cs; r++) {
+        const rowOff = r * n;
+        for (let c = c0; c < c0 + cs; c++) {
+          const v = px[rowOff + c];
+          if (!v) continue;
+          const sp = v - 1, k = (gy0 - r) * 100003 + (gx0 + c);
+          const cnt = Math.floor(DENSITY[sp] + hash(k, 1));
+          for (let j = 0; j < cnt; j++) {
+            const kk = k * 7 + j;
+            add(T.x0 + (c + hash(kk, 8)) * cell, T.y0 - (r + hash(kk, 9)) * cell, sp, 0.75 + hash(kk, 2) * 0.55, kk);
+          }
         }
+        if (((r - r0) & this.nearRowMask) === this.nearRowMask) yield;
       }
       return perSpecies;
     }
     const B = 3;                                  // one sprite per 30 m of canopy
-    for (let r = 0; r < n; r += B) for (let c = 0; c < n; c += B) {
-      let cnt = 0, sp = -1;
-      const k = (gy0 - r) * 100003 + (gx0 + c);
-      for (let i = 0; i < B; i++) for (let j = 0; j < B; j++) {
-        const v = r + i < n && c + j < n ? T.px[(r + i) * n + c + j] : 0;
-        if (v) { cnt++; if (sp < 0 || hash(k, i * 3 + j) < 0.3) sp = v - 1; }
+    for (let r = 0; r < n; r += B) {
+      for (let c = 0; c < n; c += B) {
+        let cnt = 0, sp = -1;
+        const k = (gy0 - r) * 100003 + (gx0 + c);
+        for (let i = 0; i < B; i++) for (let j = 0; j < B; j++) {
+          const v = r + i < n && c + j < n ? px[(r + i) * n + c + j] : 0;
+          if (v) { cnt++; if (sp < 0 || hash(k, i * 3 + j) < 0.3) sp = v - 1; }
+        }
+        if (!cnt || hash(k, 11) > 0.25 + cnt / (B * B)) continue;
+        add(T.x0 + (c + B * hash(k, 8)) * cell, T.y0 - (r + B * hash(k, 9)) * cell, sp,
+            (0.8 + hash(k, 2) * 0.4) * (0.85 + 0.25 * Math.min(cnt, 6) / 6), k);
       }
-      if (!cnt || hash(k, 11) > 0.25 + cnt / (B * B)) continue;
-      add(T.x0 + (c + B * hash(k, 8)) * cell, T.y0 - (r + B * hash(k, 9)) * cell, sp,
-          (0.8 + hash(k, 2) * 0.4) * (0.85 + 0.25 * Math.min(cnt, 6) / 6), k);
+      if ((r % this.midRowMod) === this.midRowMod - B) yield;
     }
-    void Sv;
     return P;
   }
 
   mesh(model, recs, mat, T, sphere = null) {
     const n = recs.length, iP = new Float32Array(n * 4), iS = new Float32Array(n * 4);
-    recs.forEach((r, i) => { iP.set(r.slice(0, 4), i * 4); iS.set(r.slice(4, 8), i * 4); });
+    for (let i = 0; i < n; i++) {
+      const r = recs[i], o = i * 4;
+      iP[o] = r[0]; iP[o + 1] = r[1]; iP[o + 2] = r[2]; iP[o + 3] = r[3];
+      iS[o] = r[4]; iS[o + 1] = r[5]; iS[o + 2] = r[6]; iS[o + 3] = r[7];
+    }
     const g = new THREE.InstancedBufferGeometry();
     g.index = model.index;
     for (const k of ['position', 'normal', 'uv', 'aPart', 'aColor', 'aQuad']) g.setAttribute(k, model.attributes[k]);
@@ -462,25 +498,33 @@ export class TreeLayer {
     g.instanceCount = n;
     g.boundingSphere = sphere || new THREE.Sphere(new THREE.Vector3(T.cx, T.ground, T.cz), this.tileM * 0.75 + 400);
     const m = new THREE.Mesh(g, mat);
+    m.matrixAutoUpdate = false;
     m.raycast = () => {};
     m.frustumCulled = true;
+    if (mat === this.matNear) applyShadowFlags(m);
     return m;
   }
 
   // Retain the existing instance layout / shared model attributes. Only instance buffers change on camera movement.
   writeRecords(mesh, recs) {
-    const g = mesh.geometry;
-    for (const [name, offset] of [['iP', 0], ['iS', 4]]) {
-      let attr = g.getAttribute(name);
-      if (attr.count < recs.length) {
-        attr = new THREE.InstancedBufferAttribute(new Float32Array(recs.length * 4), 4);
-        attr.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, attr);
-      }
-      recs.forEach((r, i) => attr.array.set(r.slice(offset, offset + 4), i * 4));
-      attr.needsUpdate = true;
+    const g = mesh.geometry, n = recs.length;
+    let aP = g.getAttribute('iP'), aS = g.getAttribute('iS');
+    if (aP.count < n) {
+      aP = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      aP.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iP', aP);
+      aS = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      aS.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iS', aS);
     }
-    g.instanceCount = recs.length;
-    mesh.visible = recs.length > 0;
+    const pArr = aP.array, sArr = aS.array;
+    for (let i = 0; i < n; i++) {
+      const r = recs[i], o = i * 4;
+      pArr[o] = r[0]; pArr[o + 1] = r[1]; pArr[o + 2] = r[2]; pArr[o + 3] = r[3];
+      sArr[o] = r[4]; sArr[o + 1] = r[5]; sArr[o + 2] = r[6]; sArr[o + 3] = r[7];
+    }
+    aP.needsUpdate = true;
+    aS.needsUpdate = true;
+    g.instanceCount = n;
+    mesh.visible = n > 0;
   }
 
   treeChunk(group, records, T, sphere) {
@@ -579,7 +623,7 @@ export class TreeLayer {
     });
   }
 
-  update(camera) {
+  update(camera, fastMoving = false) {
     this.frame++;
     if (!this.group.visible) return;
     const p = camera.position, half = this.tileM / 2;
@@ -590,48 +634,78 @@ export class TreeLayer {
     const nearR = immersed ? 0 : this.nearR, farR = immersed ? Math.min(650, this.farR) : this.farR;
     this.uniforms.uNearR.value = nearR; this.uniforms.uFarR.value = farR;
     const want = [];
-    // new tree meshes: a few ms per frame (each is small, but many arriving together made a hitch); always one
-    const t0 = performance.now();
-    let made = 0;
-    const room = () => made === 0 || performance.now() - t0 < 4;
     for (const T of this.tiles) {
       const dx = Math.max(Math.abs(p.x - T.cx) - half, 0), dz = Math.max(Math.abs(p.z - T.cz) - half, 0);
       const d = Math.hypot(dx, dz, Math.max(p.y - T.ground - 60, 0));
       if (d < farR + 200) {
         T.used = this.frame;
-        if (T.state === 0) want.push([d, T]);
+        if (T.state === 0 && !fastMoving) want.push([d, T]);
         if (T.state === 2) {
-          if (!T.midMesh && room()) { T.midMesh = this.mesh(this.mid, this.instances(T, false), this.matMid, T); T.midMesh.userData.noShadow = true; this.group.add(T.midMesh); made++; }
-          if (T.midMesh) T.midMesh.visible = true;
+          const midKey = T.key + ':mid';
+          if (!T.midMesh && !fastMoving) {
+            const job = this.jobs.get(midKey);
+            if (!job) this.jobs.set(midKey, { dist: d, T, near: false, steps: this.instanceSteps(T, false) });
+            else job.dist = d;
+          } else if (T.midMesh) T.midMesh.visible = true;
           // full trees per chunk (CH x CH per tile), only the chunks within reach exist
           T.chunks ||= new Map();
           const cm = this.tileM / CH;
           for (let cy = 0; cy < CH; cy++) for (let cx = 0; cx < CH; cx++) {
             const ccx = T.x0 + (cx + 0.5) * cm, ccz = -(T.y0 - (cy + 0.5) * cm), key = cy * CH + cx;
             const ddx = Math.max(Math.abs(p.x - ccx) - cm / 2, 0), ddz = Math.max(Math.abs(p.z - ccz) - cm / 2, 0);
-            const inReach = nearR > 0 && d < nearR + 50 && Math.hypot(ddx, ddz, Math.max(p.y - T.ground - 60, 0)) < nearR + 50;
+            const cd = Math.hypot(ddx, ddz, Math.max(p.y - T.ground - 60, 0));
+            const inReach = nearR > 0 && d < nearR + 50 && cd < nearR + 50;
+            const jobKey = `${T.key}:${key}`;
             let g = T.chunks.get(key);
-            if (inReach && !g && room()) {
-              made++;
-              g = new THREE.Group();
-              const sphere = new THREE.Sphere(new THREE.Vector3(ccx, T.ground, ccz), cm * 0.75 + 300);
-              this.treeChunk(g, this.instances(T, true, [cx, cy]), T, sphere);
-              this.closePosition.set(Infinity, Infinity, Infinity);
-              this.group.add(g);
-              T.chunks.set(key, g);
-            } else if (!inReach && g) {
-              this.dispose(g); T.chunks.delete(key);
+            if (inReach && !g && !fastMoving) {
+              const job = this.jobs.get(jobKey);
+              if (!job) this.jobs.set(jobKey, { dist: cd - 200, T, near: true, cx, cy, key, ccx, ccz, cm, steps: this.instanceSteps(T, true, [cx, cy]) });
+              else job.dist = cd - 200;
+            } else if (!inReach) {
+              if (this.jobs.has(jobKey)) this.jobs.delete(jobKey);
+              if (g) { this.dispose(g); T.chunks.delete(key); }
             }
           }
         }
       } else {
+        if (this.jobs.size) {
+          this.jobs.delete(T.key + ':mid');
+          for (let k = 0; k < CH * CH; k++) this.jobs.delete(`${T.key}:${k}`);
+        }
         if (T.midMesh) { this.dispose(T.midMesh); T.midMesh = null; }
         if (T.chunks) { for (const g of T.chunks.values()) this.dispose(g); T.chunks.clear(); }
         if (T.state === 2 && this.frame - T.used > 600) { T.px = null; T.state = 0; }   // forget the map after a while
       }
     }
+    // Time-slice tree instance generation: nearest chunks/tiles first, skipped during high-speed flyovers
+    if (this.jobs.size && !fastMoving) {
+      const deadline = performance.now() + this.budgetMs;
+      const order = [...this.jobs.entries()].sort((a, b) => a[1].dist - b[1].dist);
+      for (const [jkey, job] of order) {
+        if (job.T.state !== 2 || !job.T.px) { this.jobs.delete(jkey); continue; }
+        let r;
+        while (performance.now() < deadline && !(r = job.steps.next()).done);
+        if (r && r.done) {
+          this.jobs.delete(jkey);
+          if (job.near) {
+            const g = new THREE.Group();
+            g.matrixAutoUpdate = false;
+            const sphere = new THREE.Sphere(new THREE.Vector3(job.ccx, job.T.ground, job.ccz), job.cm * 0.75 + 300);
+            this.treeChunk(g, r.value, job.T, sphere);
+            this.closePosition.set(Infinity, Infinity, Infinity);
+            this.group.add(g);
+            job.T.chunks.set(job.key, g);
+          } else {
+            job.T.midMesh = this.mesh(this.mid, r.value, this.matMid, job.T);
+            job.T.midMesh.userData.noShadow = true;
+            this.group.add(job.T.midMesh);
+          }
+        }
+        if (performance.now() >= deadline) break;
+      }
+    }
     want.sort((a, b) => a[0] - b[0]);
     for (const [, T] of want) { if (this.loading >= 4) break; this.load(T); }
-    this.refreshCloseTrees(camera);
+    if (this.closeTrees && !fastMoving) this.refreshCloseTrees(camera);
   }
 }

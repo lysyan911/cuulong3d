@@ -116,6 +116,7 @@ export function applyEdits(U, pits, rocks, heightAt, ex) {
   g.computeVertexNormals();
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => patchCloudShadow(sh, cloudUniforms());
+  m.customProgramCacheKey = () => 'cuulong-cloud-std-v1';
   const mesh = new THREE.Mesh(g, m);
   mesh.name = 'dry-pits';
   mesh.receiveShadow = true;
