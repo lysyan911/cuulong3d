@@ -15,7 +15,11 @@ import { metricUVs, modelPhotoMaterial } from './photo-textures.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { touristLOD } from './tourist-lod.js';
 import { BungLakeLife } from './bung-lake-life.js';
+import { BungVillage } from './bung-village.js';
 import { ChamVillage } from './cham-village.js';
+import { KhmerPagodas } from './khmer-pagodas.js';
+import { TempleKit } from './temple-kit.js';
+import { RiverPlace } from './river-places.js';
 
 const MODELS = 'models/';
 // (Claude Code) cloud shade and rain wetness on the models too, as on the terrain and houses (render/atmosphere.js)
@@ -42,7 +46,7 @@ const LANDMARK = {
   'long-xuyen-canal-courtyard': { x: 217.16, z: 175.70, trueScale: true, authoredUV: true, lod: 'long-xuyen-canal-courtyard-lod' },
 };
 const landmarkSpec = id => LANDMARK[id.replace(/-(lod|mid)$/, '')];
-const authoredMaps = id => id.startsWith('da-phuoc') || id === 'canal-access/moored-blue-sampan' || id.startsWith('bung-raft-') || id.startsWith('bung-stake') || id.startsWith('long-xuyen-cathedral') || landmarkSpec(id)?.authoredUV;
+const authoredMaps = id => id.startsWith('da-phuoc') || id === 'canal-access/moored-blue-sampan' || id.startsWith('bung-raft-') || id.startsWith('bung-stake') || id.startsWith('bung-house-') || id.startsWith('bung-landing-') || id.startsWith('khmer-') || id.startsWith('temple-') || id.startsWith('church-') || id.startsWith('mosque-') || id.startsWith('caodai-') || id.startsWith('river-') || id.startsWith('final-') || id.startsWith('long-xuyen-cathedral') || landmarkSpec(id)?.authoredUV;
 const BOAT = {   // length, beam, speed (m/s)
   'open-cargo-boat': { L: 17, B: 4.8, v: 3.2 },
   'covered-cargo-boat': { L: 21, B: 5.6, v: 3.0 },
@@ -77,8 +81,9 @@ class Library {
       });
       entry.parts = [...byMat.values()].map(({ mat, geos }) => {
         const daPhuocSheets = id.startsWith('da-phuoc') && mat.side === THREE.DoubleSide;
+        const bungSheets = (id.startsWith('bung-house-') || id.startsWith('bung-landing-')) && mat.side === THREE.DoubleSide;
         const xvaySheets = id.replace(/-(lod|mid)$/, '') === 'xvay-ton' && mat.side === THREE.DoubleSide;
-        mat.side = mat.alphaTest > 0 || xvaySheets || daPhuocSheets ? THREE.DoubleSide : THREE.FrontSide;
+        mat.side = mat.alphaTest > 0 || xvaySheets || daPhuocSheets || bungSheets ? THREE.DoubleSide : THREE.FrontSide;
         // Full and far authored exports use identical baked maps: upload each only once.
         if (authoredMaps(id)) {
           const discarded = new Set();
@@ -214,6 +219,32 @@ export class PropsLayer {
       if (L.asset?.chamVillage) {
         this.placeLayers.push(new ChamVillage(this.group, this.lib, Instanced, this.meta, L.asset.chamVillage));
         continue; // Exact house masks belong to the Ehsan hero; no regional clearing.
+      }
+      if (L.asset?.bungVillage) {
+        if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
+        if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
+        this.placeLayers.push(new BungVillage(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.bungVillage));
+        continue; // Exact per-house masks retire only the replaced Cham bank footprints.
+      }
+      if (L.asset?.khmerPagodas) {
+        if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
+        if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
+        this.placeLayers.push(new KhmerPagodas(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.khmerPagodas));
+        continue; // Exact per-compound masks retire only footprints inside verified Khmer pagoda compounds.
+      }
+      if (L.asset?.khmerPagodaRef) continue; // Search-only index entry for an individual named Khmer pagoda.
+      if (L.asset?.templeKit) {
+        if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
+        if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
+        this.placeLayers.push(new TempleKit(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.templeKit));
+        continue; // Exact per-compound masks retire only footprints under authored temples, churches, mosques & Cao Dai.
+      }
+      if (L.asset?.templeKitRef) continue; // Search-only index entry for an individual named temple/church/mosque/Cao Dai.
+      if (L.asset?.riverPlace) {
+        if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
+        if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
+        this.placeLayers.push(new RiverPlace(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.riverPlace));
+        continue; // River tourist places (Châu Đốc rafts, Long Xuyên floating market, Cù Lao Ông Hổ memorial).
       }
       if (L.asset?.lakeLife) {
         this.placeLayers.push(new BungLakeLife(this.group, this.lib, Instanced, this.terrain, L.asset.lakeLife));

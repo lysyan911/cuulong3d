@@ -181,7 +181,9 @@ async function main() {
   overlays.addBoundaries(boundaries);
   overlays.addSites(sites, (s) => openSite(s, false));
   overlays.addLabels(labels, 'labels');
-  overlays.addLabels(villageLabels, 'villages');
+  // (a village label with a town's name within 3 km is the same place: Châu Đốc, Long Xuyên, Tân Châu, Tịnh Biên showed twice)
+  const townAt = labels.filter((b) => b.kind === 'city' || b.kind === 'town');
+  overlays.addLabels(villageLabels.filter((v) => !townAt.some((b) => b.text === v.text && Math.hypot(b.x - v.x, b.y - v.y) < 3000)), 'villages');
   for (const g of Object.values(overlays.layers)) scene.add(g);
 
   const heroData = await getJSON('props.json').catch(() => ({ heroes: [] }));
@@ -312,7 +314,8 @@ async function main() {
   let flight = null, postcardEye = null;
   // tall (portrait) screens need to stand further back to fit the same area
   const fit = (v) => {
-    const k = v.eyeHeight ? 1 : Math.max(1, 1.25 / camera.aspect) ** 0.8;
+    const aspect = camera.aspect > 0 && Number.isFinite(camera.aspect) ? camera.aspect : 16 / 9;   // (0 x 0 view while loading)
+    const k = v.eyeHeight ? 1 : Math.max(1, 1.25 / aspect) ** 0.8;
     return { target: v.target, pos: v.target.clone().add(v.pos.clone().sub(v.target).multiplyScalar(k)) };
   };
   function flyTo(v, ms = 1800) {
@@ -320,7 +323,10 @@ async function main() {
     postcardEye = v.eyeLevel ? { x: v.pos.x, z: v.pos.z, closeUp: !!v.closeUp, height: v.eyeHeight || 1.65 } : null;
     if (v.eyeHeight) { v = { ...v, pos: v.pos.clone() }; v.pos.y = terrain.heightAt(v.pos.x, -v.pos.z) * meta.vert_exag + v.eyeHeight; }
     v = fit(v);
-    flight = { t0: performance.now(), ms, p0: camera.position.clone(), t0v: controls.target.clone(), p1: v.pos.clone(), t1: v.target.clone() };
+    // (a camera left at NaN, e.g. a view clicked while the page was still loading, would make the whole flight NaN)
+    const ok = (p) => Number.isFinite(p.x + p.y + p.z);
+    flight = { t0: performance.now(), ms, p0: ok(camera.position) ? camera.position.clone() : v.pos.clone(),
+               t0v: ok(controls.target) ? controls.target.clone() : v.target.clone(), p1: v.pos.clone(), t1: v.target.clone() };
   }
   function openSite(s, fly) {
     ui.showSite(s);
@@ -406,6 +412,14 @@ async function main() {
   // left out of the water reflection: the sky (the shader reflects it), flat lines/labels, detailed hero models
   REFLECT_ALWAYS.add('bung-lake-life');   // (models inside props that still mirror in the water: Búng Bình Thiên rafts, poles, boats)
   REFLECT_ALWAYS.add('da-phuoc-stilt-houses');   // (Đa Phước's Cham stilt houses on the river bank)
+  REFLECT_ALWAYS.add('bung-cham-village');   // (Búng Bình Thiên's Cham stilt houses, landings and moored boats)
+  for (const n of ['mosque-mubarak', 'temples-kit-mosques', 'temples-kit-churches', 'temples-kit-caodai']) REFLECT_ALWAYS.add(n);   // (riverside mosques, churches, Cao Đài)
+  REFLECT_ALWAYS.add('river-lang-be-chau-doc');   // (Châu Đốc's raft village, boats and ferries)
+  for (const n of ['river-cho-noi-long-xuyen', 'river-ton-duc-thang']) REFLECT_ALWAYS.add(n);   // (Long Xuyên floating market boats; Tôn Đức Thắng landing)
+  REFLECT_ALWAYS.add('final-tra-su');   // (Trà Sư's tower, piers, boats and huts over the wetland water)
+  REFLECT_ALWAYS.add('final-tuc-dup');   // (Tức Dụp's memorial, monument and pond)
+  REFLECT_ALWAYS.add('final-nui-sap');   // (Núi Sập's statue, bridges and Zen hall over the quarry lakes)
+  REFLECT_ALWAYS.add('final-soai-so');   // (Soài So's dam, palms and Cô Tô over the reservoir)
   const reflSkip = [sky, ...['roads', 'boundaries', 'route', 'rings', 'sites', 'landmarks', 'props']
     .map((n) => scene.getObjectByName(n)).filter(Boolean)];
   window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, shared, pipeline, shadows, sun, reflection, weather };  // debugging handle
@@ -475,7 +489,7 @@ async function main() {
     waterLife.update(camera);
     yards.update(camera);
     fauna.update(camera, (now - faunaLast) / 1000); faunaLast = now;
-    overlays.update(camera, underCanopy);
+    overlays.update(camera, underCanopy, camera.position.y - terrain.heightAt(camera.position.x, -camera.position.z) * ex);
     shadows.update(camera, controls.target, scene);
     // Trà Sư: the flooded forest's water mirrors the trunks and boats, also under the canopy
     const overWetland = wetland && wetland.floodAt(controls.target.x, -controls.target.z) > .5 && camera.position.y < wetland.level + 400;

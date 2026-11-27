@@ -2216,6 +2216,11 @@
      ]
     ],
     "level_m": 0.0,
+    "shore": {
+     "lip_m": 0.35,
+     "slope_m": 12,
+     "note": "Claude, Antigravity round-3 review: the bank eases down to a low lip over 12 m (grassy flood slope in the photos) instead of the delta's 1.5 m earth wall"
+    },
     "osm_way": 142266443,
     "outline_status": "Measured cached OSM outline, not an observed seasonal shoreline",
     "level_status": "Stored water-level entries at136 cached polygon-interior points are0m;100 points are currently wet and36 dry. This is an estimated software compatibility datum, not a surveyed absolute2020–24 dry/flood level",
@@ -2539,7 +2544,8 @@
      ],
      "reason": "Large sloping mineral slab; optional terrain mineral shading by Claude; low original mesh and crown exclusion supplied",
      "estimated": true,
-     "shading_pending": true
+     "shading_pending": false,
+     "applied": true
     },
     {
      "id": "upper-slab",
@@ -2571,7 +2577,8 @@
      ],
      "reason": "Large sloping mineral slab; optional terrain mineral shading by Claude; low original mesh and crown exclusion supplied",
      "estimated": true,
-     "shading_pending": true
+     "shading_pending": false,
+     "applied": true
     }
    ],
    "round2_note": "Hidden support patch retained unchanged. New meshes sample DEM individually and have buried edges. Bare-rock shading is optional/pending; no terrain renderer or shader changes.",
@@ -2781,6 +2788,5767 @@
    "water_mesh_created": false,
    "applied": true,
    "implementation": "terrain.setPatches: courts, terraces, ramps and mapped lake banks; lake water stays surface.js"
+  },
+  {
+   "id": "oc-eo-ba-the",
+   "version": 1,
+   "applied": false,
+   "compatibility_applied": true,
+   "patches": [
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -1711.1922440925111,
+       -37705.841151877554
+      ],
+      [
+       -1701.9894573304757,
+       -37677.58502325362
+      ],
+      [
+       -1745.6549079074887,
+       -37663.36354812245
+      ],
+      [
+       -1754.857694669524,
+       -37691.619676746384
+      ]
+     ],
+     "height_m": 1.6600000000000001,
+     "blend_outside_m": 4,
+     "reason": "Gò Cây Thị A modern shelter support only",
+     "source": "independently traced Esri eaves; current official2024tour; numeric placements.json"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -1719.1373966813483,
+       -37700.878214759265
+      ],
+      [
+       -1711.3334384620364,
+       -37676.91703289962
+      ],
+      [
+       -1737.7097553186516,
+       -37668.32648524074
+      ],
+      [
+       -1745.5137135379634,
+       -37692.28766710038
+      ]
+     ],
+     "height_m": 1.0999999999999999,
+     "blend_outside_m": 4,
+     "reason": "Gò Cây Thị A shallow dry floor compatibility support; not a sharp excavation mesh cut",
+     "source": "reported foundation envelope; floor depth is qualified photo estimate"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -1701.0365250487787,
+       -37672.08897703313
+      ],
+      [
+       -1695.7193517825901,
+       -37651.049464931915
+      ],
+      [
+       -1725.6852169512215,
+       -37643.47639496687
+      ],
+      [
+       -1731.00239021741,
+       -37664.51590706808
+      ]
+     ],
+     "height_m": 1.6600000000000001,
+     "blend_outside_m": 4,
+     "reason": "Gò Cây Thị B modern shelter support only",
+     "source": "independently traced Esri eaves; current official2024tour; numeric placements.json"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -1705.5334375220186,
+       -37667.41930419041
+      ],
+      [
+       -1701.894894459353,
+       -37653.0219605333
+      ],
+      [
+       -1721.1883044779815,
+       -37648.14606780959
+      ],
+      [
+       -1724.8268475406471,
+       -37662.5434114667
+      ]
+     ],
+     "height_m": 1.05,
+     "blend_outside_m": 4,
+     "reason": "Gò Cây Thị B shallow dry floor compatibility support; not a sharp excavation mesh cut",
+     "source": "reported foundation envelope; floor depth is qualified photo estimate"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2252.643116004514,
+       -35858.251521136764
+      ],
+      [
+       -2243.4329964577964,
+       -35833.30115212275
+      ],
+      [
+       -2269.108535995486,
+       -35823.82334486323
+      ],
+      [
+       -2278.3186555422035,
+       -35848.77371387724
+      ]
+     ],
+     "height_m": 18.569,
+     "blend_outside_m": 4,
+     "reason": "Nam Linh Sơn Tự modern shelter support only",
+     "source": "independently traced Esri eaves; current official2024tour; numeric placements.json"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2252.405097148989,
+       -35855.196944034375
+      ],
+      [
+       -2245.236745719562,
+       -35835.77775924757
+      ],
+      [
+       -2269.3465548510108,
+       -35826.87792196562
+      ],
+      [
+       -2276.514906280438,
+       -35846.29710675243
+      ]
+     ],
+     "height_m": 18.058999999999997,
+     "blend_outside_m": 4,
+     "reason": "Nam Linh Sơn Tự shallow dry floor compatibility support; not a sharp excavation mesh cut",
+     "source": "reported foundation envelope; floor depth is qualified photo estimate"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2262.1087868654745,
+       -35616.40457541665
+      ],
+      [
+       -2234.3819010705624,
+       -35624.5088072196
+      ],
+      [
+       -2224.2995151345253,
+       -35590.01409258335
+      ],
+      [
+       -2252.0264009294374,
+       -35581.9098607804
+      ]
+     ],
+     "height_m": 28.705,
+     "blend_outside_m": 4,
+     "reason": "Linh Sơn Bắc shallow dry floor compatibility support; not a sharp excavation mesh cut",
+     "source": "reported foundation envelope; floor depth is qualified photo estimate"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2245.2234440662005,
+       -35673.10776950019
+      ],
+      [
+       -2238.379050973327,
+       -35657.0115163899
+      ],
+      [
+       -2259.7299839337993,
+       -35647.932746499806
+      ],
+      [
+       -2266.5743770266727,
+       -35664.02899961009
+      ]
+     ],
+     "height_m": 28.085,
+     "blend_outside_m": 4,
+     "reason": "Linh Sơn Bắc – khu phía nam shallow dry floor compatibility support; not a sharp excavation mesh cut",
+     "source": "reported foundation envelope; floor depth is qualified photo estimate"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2217.8216043684843,
+       -35775.495970882854
+      ],
+      [
+       -2213.235061546049,
+       -35763.517007908624
+      ],
+      [
+       -2227.9381716315156,
+       -35757.88743511714
+      ],
+      [
+       -2232.5247144539508,
+       -35769.86639809137
+      ]
+     ],
+     "height_m": 24.508000000000003,
+     "blend_outside_m": 4,
+     "site": "oc-eo-linh-son",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2221.4108120635406,
+       -35788.36214046419
+      ],
+      [
+       -2216.8669420516653,
+       -35776.14795734311
+      ],
+      [
+       -2231.109324395731,
+       -35770.84956502417
+      ],
+      [
+       -2235.653194407607,
+       -35783.06374814525
+      ]
+     ],
+     "height_m": 23.919000000000004,
+     "blend_outside_m": 4,
+     "site": "oc-eo-linh-son",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2209.149232848577,
+       -35778.373702362805
+      ],
+      [
+       -2204.858399928236,
+       -35767.16706357815
+      ],
+      [
+       -2213.2633790167265,
+       -35763.948938887894
+      ],
+      [
+       -2217.5542119370675,
+       -35775.15557767255
+      ]
+     ],
+     "height_m": 24.508000000000003,
+     "blend_outside_m": 4,
+     "site": "oc-eo-linh-son",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2216.9365005463214,
+       -35774.856692012574
+      ],
+      [
+       -2213.0032370360086,
+       -35764.5839397933
+      ],
+      [
+       -2213.2273698117015,
+       -35764.498123134894
+      ],
+      [
+       -2217.1606333220143,
+       -35774.77087535417
+      ]
+     ],
+     "height_m": 24.508000000000003,
+     "blend_outside_m": 4,
+     "site": "oc-eo-linh-son",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2440.733419858517,
+       -34938.722521270916
+      ],
+      [
+       -2455.558033652675,
+       -34935.218935271674
+      ],
+      [
+       -2460.3843481414833,
+       -34955.64036872908
+      ],
+      [
+       -2445.5597343473255,
+       -34959.143954728315
+      ]
+     ],
+     "height_m": 24.44571349699959,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2445.864024659142,
+       -34971.48561265266
+      ],
+      [
+       -2460.552247776519,
+       -34967.40693178084
+      ],
+      [
+       -2468.5140233408583,
+       -34996.07902934734
+      ],
+      [
+       -2453.8258002234816,
+       -35000.15771021916
+      ]
+     ],
+     "height_m": 26.23894897159193,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2438.6970114578894,
+       -35005.40992223847
+      ],
+      [
+       -2459.698622880108,
+       -34999.89751018292
+      ],
+      [
+       -2464.465908542111,
+       -35018.06028176153
+      ],
+      [
+       -2443.4642971198923,
+       -35023.57269381708
+      ]
+     ],
+     "height_m": 24.823647636112668,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2407.3542401221653,
+       -35006.62295847995
+      ],
+      [
+       -2412.6329826672677,
+       -35024.13463964261
+      ],
+      [
+       -2382.049295877835,
+       -35033.35382352004
+      ],
+      [
+       -2376.7705533327326,
+       -35015.84214235738
+      ]
+     ],
+     "height_m": 23.731566937687795,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2456.790550574613,
+       -35098.7337882284
+      ],
+      [
+       -2465.6481848022945,
+       -35095.89965416512
+      ],
+      [
+       -2468.5127934253874,
+       -35104.8525317716
+      ],
+      [
+       -2459.655159197706,
+       -35107.68666583487
+      ]
+     ],
+     "height_m": 36.63941857123254,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2456.5049861761245,
+       -35093.575450322016
+      ],
+      [
+       -2462.886292555207,
+       -35091.53365481407
+      ],
+      [
+       -2464.8061898238757,
+       -35097.53398767798
+      ],
+      [
+       -2458.4248834447935,
+       -35099.57578318593
+      ]
+     ],
+     "height_m": 35.639419000000004,
+     "blend_outside_m": 4,
+     "site": "oc-eo-kalbo",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2219.7501573428094,
+       -34887.016716307146
+      ],
+      [
+       -2239.098339226372,
+       -34879.9450928867
+      ],
+      [
+       -2244.3848926571904,
+       -34894.409267692856
+      ],
+      [
+       -2225.036710773628,
+       -34901.4808911133
+      ]
+     ],
+     "height_m": 8.197906665692667,
+     "blend_outside_m": 4,
+     "site": "oc-eo-exhibition",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2240.9447592415204,
+       -34875.24880745159
+      ],
+      [
+       -2228.202488071647,
+       -34849.26500239087
+      ],
+      [
+       -2237.9450681930657,
+       -34844.487311151606
+      ],
+      [
+       -2250.687339362939,
+       -34870.47111621232
+      ]
+     ],
+     "height_m": 8.737005232817616,
+     "blend_outside_m": 4,
+     "site": "oc-eo-exhibition",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -2225.7745708965813,
+       -34882.52573185681
+      ],
+      [
+       -2231.5978101042556,
+       -34880.39737917687
+      ],
+      [
+       -2232.4903450990687,
+       -34882.839382715574
+      ],
+      [
+       -2226.6671058913944,
+       -34884.96773539551
+      ]
+     ],
+     "height_m": 8.017906665692667,
+     "blend_outside_m": 4,
+     "site": "oc-eo-exhibition",
+     "reason": "Small individual structure support, never entire temple precinct",
+     "source": "cached publicDEM at each structure centre, numerical authored footprint"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3302.6714789758407,
+       -35807.11383672767
+      ],
+      [
+       -3288.3974804455015,
+       -35807.10735939216
+      ],
+      [
+       -3288.405767024159,
+       -35788.84636127233
+      ],
+      [
+       -3302.6797655544983,
+       -35788.85283860784
+      ]
+     ],
+     "height_m": 218.66610386124972,
+     "blend_outside_m": 4,
+     "site": "oc-eo-son-tien",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3275.064354342842,
+       -35790.11043324755
+      ],
+      [
+       -3274.6576870867866,
+       -35780.598122132855
+      ],
+      [
+       -3287.1702576571583,
+       -35780.06318875245
+      ],
+      [
+       -3287.5769249132136,
+       -35789.57549986715
+      ]
+     ],
+     "height_m": 219.95745312104216,
+     "blend_outside_m": 4,
+     "site": "oc-eo-son-tien",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3267.967713026358,
+       -35802.45978778223
+      ],
+      [
+       -3267.454125714266,
+       -35793.6036673521
+      ],
+      [
+       -3277.6060689736423,
+       -35793.01493221777
+      ],
+      [
+       -3278.1196562857344,
+       -35801.8710526479
+      ]
+     ],
+     "height_m": 218.60560766238706,
+     "blend_outside_m": 4,
+     "site": "oc-eo-son-tien",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3257.3343701659637,
+       -35817.00219367317
+      ],
+      [
+       -3250.69710014929,
+       -35816.46467369609
+      ],
+      [
+       -3251.8005538340362,
+       -35802.83928232683
+      ],
+      [
+       -3258.43782385071,
+       -35803.37680230391
+      ]
+     ],
+     "height_m": 215.89312886179428,
+     "blend_outside_m": 4,
+     "site": "oc-eo-son-tien",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3236.757711614499,
+       -35821.38805379349
+      ],
+      [
+       -3235.6937562921953,
+       -35816.827517852165
+      ],
+      [
+       -3246.0019503855015,
+       -35814.422656206516
+      ],
+      [
+       -3247.065905707805,
+       -35818.98319214784
+      ]
+     ],
+     "height_m": 213.81461265290713,
+     "blend_outside_m": 4,
+     "site": "oc-eo-son-tien",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    },
+    {
+     "kind": "terrace",
+     "polygon_scene_EN": [
+      [
+       -3162.2401212965256,
+       -35810.035945
+      ],
+      [
+       -3158.351034,
+       -35813.92503229653
+      ],
+      [
+       -3154.461946703474,
+       -35810.035945
+      ],
+      [
+       -3158.351034,
+       -35806.146857703476
+      ]
+     ],
+     "height_m": 162.71324021911065,
+     "blend_outside_m": 4,
+     "site": "oc-eo-granite-east",
+     "reason": "Individual roof or5.5m pavilionfloor numericgrade, no212mglobaloverride; pavilion retains cachedcompatibilitygrade below closedrockskirt"
+    }
+   ],
+   "requests": [
+    {
+     "kind": "pit",
+     "site": "oc-eo-ba-the",
+     "polygon_scene_EN": [
+      [
+       -1719.1373966813483,
+       -37700.878214759265
+      ],
+      [
+       -1711.3334384620364,
+       -37676.91703289962
+      ],
+      [
+       -1737.7097553186516,
+       -37668.32648524074
+      ],
+      [
+       -1745.5137135379634,
+       -37692.28766710038
+      ]
+     ],
+     "rim_height_m": 1.8,
+     "floor_height_m": 1.15,
+     "depth_m": 0.65,
+     "dry": true,
+     "applied": true,
+     "confidence": "pit boundary envelope estimated around measured remains; current depth photo estimate0.3–1.1m, not stratigraphic depth",
+     "implementation": "Applied by Claude (terrain-edits.js): terrain cut away inside the polygon, own earth pit (floor at floor_height_m - 0.03, walls up to the rendered ground + 0.12 m)"
+    },
+    {
+     "kind": "pit",
+     "site": "oc-eo-cay-thi-b",
+     "polygon_scene_EN": [
+      [
+       -1705.5334375220186,
+       -37667.41930419041
+      ],
+      [
+       -1701.894894459353,
+       -37653.0219605333
+      ],
+      [
+       -1721.1883044779815,
+       -37648.14606780959
+      ],
+      [
+       -1724.8268475406471,
+       -37662.5434114667
+      ]
+     ],
+     "rim_height_m": 1.8,
+     "floor_height_m": 1.1,
+     "depth_m": 0.7,
+     "dry": true,
+     "applied": true,
+     "confidence": "pit boundary envelope estimated around measured remains; current depth photo estimate0.3–1.1m, not stratigraphic depth",
+     "implementation": "Applied by Claude (terrain-edits.js): terrain cut away inside the polygon, own earth pit (floor at floor_height_m - 0.03, walls up to the rendered ground + 0.12 m)"
+    },
+    {
+     "kind": "pit",
+     "site": "oc-eo-linh-son-nam",
+     "polygon_scene_EN": [
+      [
+       -2252.405097148989,
+       -35855.196944034375
+      ],
+      [
+       -2245.236745719562,
+       -35835.77775924757
+      ],
+      [
+       -2269.3465548510108,
+       -35826.87792196562
+      ],
+      [
+       -2276.514906280438,
+       -35846.29710675243
+      ]
+     ],
+     "rim_height_m": 18.709,
+     "floor_height_m": 18.108999999999998,
+     "depth_m": 0.6,
+     "dry": true,
+     "applied": true,
+     "confidence": "pit boundary envelope estimated around measured remains; current depth photo estimate0.3–1.1m, not stratigraphic depth",
+     "implementation": "Applied by Claude (terrain-edits.js): terrain cut away inside the polygon, own earth pit (floor at floor_height_m - 0.03, walls up to the rendered ground + 0.12 m)"
+    },
+    {
+     "kind": "pit",
+     "site": "oc-eo-linh-son-bac",
+     "polygon_scene_EN": [
+      [
+       -2262.1087868654745,
+       -35616.40457541665
+      ],
+      [
+       -2234.3819010705624,
+       -35624.5088072196
+      ],
+      [
+       -2224.2995151345253,
+       -35590.01409258335
+      ],
+      [
+       -2252.0264009294374,
+       -35581.9098607804
+      ]
+     ],
+     "rim_height_m": 29.255,
+     "floor_height_m": 28.755,
+     "depth_m": 0.5,
+     "dry": true,
+     "applied": true,
+     "confidence": "pit boundary envelope estimated around measured remains; current depth photo estimate0.3–1.1m, not stratigraphic depth",
+     "implementation": "Applied by Claude (terrain-edits.js): terrain cut away inside the polygon, own earth pit (floor at floor_height_m - 0.03, walls up to the rendered ground + 0.12 m)"
+    },
+    {
+     "kind": "pit",
+     "site": "oc-eo-linh-son-bac-south",
+     "polygon_scene_EN": [
+      [
+       -2245.2234440662005,
+       -35673.10776950019
+      ],
+      [
+       -2238.379050973327,
+       -35657.0115163899
+      ],
+      [
+       -2259.7299839337993,
+       -35647.932746499806
+      ],
+      [
+       -2266.5743770266727,
+       -35664.02899961009
+      ]
+     ],
+     "rim_height_m": 28.635,
+     "floor_height_m": 28.135,
+     "depth_m": 0.5,
+     "dry": true,
+     "applied": true,
+     "confidence": "pit boundary envelope estimated around measured remains; current depth photo estimate0.3–1.1m, not stratigraphic depth",
+     "implementation": "Applied by Claude (terrain-edits.js): terrain cut away inside the polygon, own earth pit (floor at floor_height_m - 0.03, walls up to the rendered ground + 0.12 m)"
+    },
+    {
+     "kind": "bare-rock",
+     "polygon_scene_EN": [
+      [
+       -3163.396034,
+       -35811.944945
+      ],
+      [
+       -3161.877634,
+       -35813.550945
+      ],
+      [
+       -3155.804034,
+       -35813.390345
+      ],
+      [
+       -3153.906034,
+       -35810.98134500001
+      ],
+      [
+       -3154.380534,
+       -35806.805745000005
+      ],
+      [
+       -3157.3224339999997,
+       -35805.520945000004
+      ],
+      [
+       -3162.447034,
+       -35806.323945000004
+      ]
+     ],
+     "applied": true,
+     "reason": "Original closed slab rendered; geological groundshading awaitsClaude",
+     "implementation": "Applied by Claude (terrain-edits.js bareRock, shaders.js rockF): granite ground shading, 3 m soft edge"
+    },
+    {
+     "kind": "bare-rock",
+     "polygon_scene_EN": [
+      [
+       -3152.271034,
+       -35817.444945
+      ],
+      [
+       -3151.336634,
+       -35819.050945
+      ],
+      [
+       -3147.599034,
+       -35818.890345
+      ],
+      [
+       -3146.4310339999997,
+       -35816.48134500001
+      ],
+      [
+       -3146.7230339999996,
+       -35812.305745000005
+      ],
+      [
+       -3148.533434,
+       -35811.020945000004
+      ],
+      [
+       -3151.6870339999996,
+       -35811.823945000004
+      ]
+     ],
+     "applied": true,
+     "reason": "Original closed slab rendered; geological groundshading awaitsClaude",
+     "implementation": "Applied by Claude (terrain-edits.js bareRock, shaders.js rockF): granite ground shading, 3 m soft edge"
+    },
+    {
+     "kind": "bare-rock",
+     "polygon_scene_EN": [
+      [
+       -3165.0960339999997,
+       -35823.568945
+      ],
+      [
+       -3163.5776339999998,
+       -35824.590945
+      ],
+      [
+       -3157.5040339999996,
+       -35824.488745
+      ],
+      [
+       -3155.606034,
+       -35822.95574500001
+      ],
+      [
+       -3156.0805339999997,
+       -35820.298545000005
+      ],
+      [
+       -3159.0224339999995,
+       -35819.480945
+      ],
+      [
+       -3164.1470339999996,
+       -35819.991945
+      ]
+     ],
+     "applied": true,
+     "reason": "Original closed slab rendered; geological groundshading awaitsClaude",
+     "implementation": "Applied by Claude (terrain-edits.js bareRock, shaders.js rockF): granite ground shading, 3 m soft edge"
+    },
+    {
+     "kind": "bare-rock",
+     "polygon_scene_EN": [
+      [
+       -3170.9060339999996,
+       -35806.787945000004
+      ],
+      [
+       -3170.088434,
+       -35807.955945
+      ],
+      [
+       -3166.818034,
+       -35807.839145
+      ],
+      [
+       -3165.796034,
+       -35806.087145000005
+      ],
+      [
+       -3166.0515339999997,
+       -35803.050345
+      ],
+      [
+       -3167.6356339999998,
+       -35802.115945000005
+      ],
+      [
+       -3170.395034,
+       -35802.69994500001
+      ]
+     ],
+     "applied": true,
+     "reason": "Original closed slab rendered; geological groundshading awaitsClaude",
+     "implementation": "Applied by Claude (terrain-edits.js bareRock, shaders.js rockF): granite ground shading, 3 m soft edge"
+    }
+   ],
+   "bare_rock_polygons_scene_EN": [
+    [
+     [
+      -3163.396034,
+      -35811.944945
+     ],
+     [
+      -3161.877634,
+      -35813.550945
+     ],
+     [
+      -3155.804034,
+      -35813.390345
+     ],
+     [
+      -3153.906034,
+      -35810.98134500001
+     ],
+     [
+      -3154.380534,
+      -35806.805745000005
+     ],
+     [
+      -3157.3224339999997,
+      -35805.520945000004
+     ],
+     [
+      -3162.447034,
+      -35806.323945000004
+     ]
+    ],
+    [
+     [
+      -3152.271034,
+      -35817.444945
+     ],
+     [
+      -3151.336634,
+      -35819.050945
+     ],
+     [
+      -3147.599034,
+      -35818.890345
+     ],
+     [
+      -3146.4310339999997,
+      -35816.48134500001
+     ],
+     [
+      -3146.7230339999996,
+      -35812.305745000005
+     ],
+     [
+      -3148.533434,
+      -35811.020945000004
+     ],
+     [
+      -3151.6870339999996,
+      -35811.823945000004
+     ]
+    ],
+    [
+     [
+      -3165.0960339999997,
+      -35823.568945
+     ],
+     [
+      -3163.5776339999998,
+      -35824.590945
+     ],
+     [
+      -3157.5040339999996,
+      -35824.488745
+     ],
+     [
+      -3155.606034,
+      -35822.95574500001
+     ],
+     [
+      -3156.0805339999997,
+      -35820.298545000005
+     ],
+     [
+      -3159.0224339999995,
+      -35819.480945
+     ],
+     [
+      -3164.1470339999996,
+      -35819.991945
+     ]
+    ],
+    [
+     [
+      -3170.9060339999996,
+      -35806.787945000004
+     ],
+     [
+      -3170.088434,
+      -35807.955945
+     ],
+     [
+      -3166.818034,
+      -35807.839145
+     ],
+     [
+      -3165.796034,
+      -35806.087145000005
+     ],
+     [
+      -3166.0515339999997,
+      -35803.050345
+     ],
+     [
+      -3167.6356339999998,
+      -35802.115945000005
+     ],
+     [
+      -3170.395034,
+      -35802.69994500001
+     ]
+    ]
+   ],
+   "note": "Compatible terraces can lower support but20m terrain triangles may bridge small pits. No top-level quarry pit/lake mask. Sharp dry archaeology cuts and mineral shading are handed to Claude.",
+   "path_policy": "Reuse cached OSM144291514/144291510 mountain road; only19m pedestrian connector added. No verified paintabsence zone; roadmarkings unchanged.",
+   "water": "None: pits dry; no quarrypond interpretation or waterpatch",
+   "omissions": [
+    "Unlocated footprint boulder beside SơnTiên",
+    "Unlocated2023 memorialstupa/redmonument",
+    "Ambiguouswestrock/quarry",
+    "UnlocatedGiồngCátwell/marker"
+   ],
+   "implementation": "Terraces via setPatches; 5 dry pits and 4 bare-rock polygons applied by Claude (terrain-edits.js), checked live 2026-10-12"
+  },
+  {
+   "id": "khmer-pagodas",
+   "note": "Flat-court terrace requests for 6 sloped Bảy Núi Khmer pagoda compounds (Δz >= 3.0 m). All kit plinths extend -2.6 m underground so zero structures float even before terraces are applied.",
+   "applied": true,
+   "masks": [],
+   "patches": [
+    {
+     "name": "chanh-ly-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 28.28,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -19750.94,
+       -3673.7
+      ],
+      [
+       -19709.07,
+       -3666.51
+      ],
+      [
+       -19714.14,
+       -3637.02
+      ],
+      [
+       -19756.01,
+       -3644.21
+      ]
+     ],
+     "note": "Wath ChanhLy Wongsa Ram (Tịnh Biên/An Cư / Văn Giáo): compound slope span 8.17 m, vihara span 3.41 m"
+    },
+    {
+     "name": "chua-thiec-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 27.1,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -19406.5,
+       1098.3
+      ],
+      [
+       -19364.5,
+       1098.3
+      ],
+      [
+       -19364.5,
+       1129.5
+      ],
+      [
+       -19406.5,
+       1129.5
+      ]
+     ],
+     "note": "Chùa Thiếc (វត្តសិរីវង្សាចេស្តាអណ្តូងព្រូស) (Tịnh Biên/Văn Giáo): compound slope span 4.85 m, vihara span 1.55 m"
+    },
+    {
+     "name": "neng-non-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 41.19,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -19856.46,
+       1550.3
+      ],
+      [
+       -19811.71,
+       1552.52
+      ],
+      [
+       -19813.24,
+       1583.28
+      ],
+      [
+       -19857.99,
+       1581.06
+      ]
+     ],
+     "note": "Chùa Neng Non (វត្តគីរីសូផនសូវាន់ណែងណង) (Tịnh Biên/An Cư): compound slope span 14.96 m, vihara span 5.36 m"
+    },
+    {
+     "name": "ta-phot-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 27.3,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -23076.37,
+       -18173.58
+      ],
+      [
+       -23041.78,
+       -18185.12
+      ],
+      [
+       -23033.09,
+       -18159.08
+      ],
+      [
+       -23067.68,
+       -18147.54
+      ]
+     ],
+     "note": "Chùa Tà Phôt (Tri Tôn/An Tức): compound slope span 8.66 m, vihara span 2.14 m"
+    },
+    {
+     "name": "wat-ro-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 41.95,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -20956.69,
+       1738.45
+      ],
+      [
+       -20915.75,
+       1750.02
+      ],
+      [
+       -20924.13,
+       1779.65
+      ],
+      [
+       -20965.07,
+       1768.08
+      ]
+     ],
+     "note": "Chùa Rô (វត្តរ៉ូ / Wat Ro) (Tịnh Biên/An Cư): compound slope span 5.67 m, vihara span 3.13 m"
+    },
+    {
+     "name": "xoc-tuc-vihara-terrace",
+     "kind": "terrace",
+     "height_m": 19.4,
+     "feather_m": 12.0,
+     "polygon_scene_EN": [
+      [
+       -23866.12,
+       -6435.53
+      ],
+      [
+       -23827.25,
+       -6424.31
+      ],
+      [
+       -23835.54,
+       -6395.57
+      ],
+      [
+       -23874.41,
+       -6406.79
+      ]
+     ],
+     "note": "Chua Xoc Tuc (Tri Tôn/Lê Trì): compound slope span 6.44 m, vihara span 1.83 m"
+    }
+   ],
+   "implementation": "Applied by Claude (terrain.js setPatches: kind terrace, feather_m honoured)"
+  },
+  {
+   "id": "temples-kit",
+   "status": "optional-handoff-for-claude",
+   "note": "Steep mountain/hillside temple terraces (DEM span >= 6 m, top 15 steepest listed) and riverside temple/mosque/church reflection candidates.",
+   "terraces": [
+    {
+     "id": "phuoc-dien-tu",
+     "name": "Phước Điền Tự",
+     "district": "Châu Đốc",
+     "x": -11193.89,
+     "y": 11801.0,
+     "level_m": 65.31,
+     "dem_span_m": 50.11,
+     "radius_m": 9.6
+    },
+    {
+     "id": "chua-phat-quang",
+     "name": "Chùa Phật Quang",
+     "district": "Châu Đốc",
+     "x": -11226.9,
+     "y": 11626.47,
+     "level_m": 65.52,
+     "dem_span_m": 43.89,
+     "radius_m": 9.5
+    },
+    {
+     "id": "chua-quan-am",
+     "name": "Chùa Quan Âm",
+     "district": "Tịnh Biên",
+     "x": -21302.55,
+     "y": -8206.22,
+     "level_m": 679.02,
+     "dem_span_m": 43.06,
+     "radius_m": 9.6
+    },
+    {
+     "id": "dien-gieng-nuoc",
+     "name": "Điện Giếng Nước",
+     "district": "Tịnh Biên",
+     "x": -22085.4,
+     "y": -7566.4,
+     "level_m": 419.11,
+     "dem_span_m": 40.9,
+     "radius_m": 7.7
+    },
+    {
+     "id": "phuoc-dien-tu-151",
+     "name": "Phước Điền Tự",
+     "district": "Châu Đốc",
+     "x": -11086.6,
+     "y": 11834.48,
+     "level_m": 100.21,
+     "dem_span_m": 38.87,
+     "radius_m": 9.6
+    },
+    {
+     "id": "chua-bach-van",
+     "name": "Chùa Bạch Vân",
+     "district": "Tịnh Biên",
+     "x": -19053.24,
+     "y": 4664.87,
+     "level_m": 109.66,
+     "dem_span_m": 32.84,
+     "radius_m": 6.9
+    },
+    {
+     "id": "dien-ngoc-hoang",
+     "name": "Điện Ngọc Hoàng",
+     "district": "Tịnh Biên",
+     "x": -21439.2,
+     "y": -8089.1,
+     "level_m": 697.99,
+     "dem_span_m": 31.25,
+     "radius_m": 9.6
+    },
+    {
+     "id": "am-ky-huong",
+     "name": "Am Kỳ Hương",
+     "district": "Châu Đốc",
+     "x": -10973.53,
+     "y": 11684.59,
+     "level_m": 174.6,
+     "dem_span_m": 30.62,
+     "radius_m": 7.8
+    },
+    {
+     "id": "tien-son-tu",
+     "name": "Tiên Sơn tự",
+     "district": "Châu Đốc",
+     "x": -10801.28,
+     "y": 11526.0,
+     "level_m": 161.28,
+     "dem_span_m": 26.65,
+     "radius_m": 9.6
+    },
+    {
+     "id": "dien-phat-mau",
+     "name": "Điện Phật Mẫu",
+     "district": "Tịnh Biên",
+     "x": -20967.4,
+     "y": -6871.3,
+     "level_m": 484.22,
+     "dem_span_m": 24.43,
+     "radius_m": 6.0
+    },
+    {
+     "id": "thien-vien-truc-lam-tri-thien",
+     "name": "Thiền viện Trúc Lâm Trí Thiền",
+     "district": "Tịnh Biên",
+     "x": -21705.3,
+     "y": -7602.0,
+     "level_m": 547.32,
+     "dem_span_m": 23.29,
+     "radius_m": 9.6
+    },
+    {
+     "id": "chua-phuoc-long-vien",
+     "name": "Chua Phuoc Long Vien",
+     "district": "Tịnh Biên",
+     "x": -19517.2,
+     "y": 5634.2,
+     "level_m": 63.78,
+     "dem_span_m": 22.79,
+     "radius_m": 9.6
+    },
+    {
+     "id": "chua-linh-son",
+     "name": "Chùa Linh Sơn",
+     "district": "Châu Đốc",
+     "x": -10638.49,
+     "y": 11680.88,
+     "level_m": 181.9,
+     "dem_span_m": 21.89,
+     "radius_m": 9.5
+    },
+    {
+     "id": "chua-long-son",
+     "name": "Chùa Long Sơn",
+     "district": "Châu Đốc",
+     "x": -10688.5,
+     "y": 11370.5,
+     "level_m": 126.39,
+     "dem_span_m": 18.0,
+     "radius_m": 15.6
+    },
+    {
+     "id": "chua-thach-an",
+     "name": "Chùa Thạch An",
+     "district": "Châu Đốc",
+     "x": -10794.69,
+     "y": 12578.7,
+     "level_m": 18.04,
+     "dem_span_m": 17.49,
+     "radius_m": 9.6
+    }
+   ],
+   "reflections": [
+    {
+     "id": "mosque-mubarak",
+     "name": "Thánh đường Mubarak (Châu Giang)",
+     "x": -5121.0,
+     "y": 15505.0,
+     "waterway": "Hậu River (Châu Giang ferry bank, ~45 m)"
+    },
+    {
+     "id": "thanh-duong-hoi-giao-al-mukarramah",
+     "name": "Thánh đường Al-Mukarramah",
+     "x": -12690.3,
+     "y": 39891.0,
+     "waterway": "Bình Di River"
+    },
+    {
+     "id": "thanh-duong-masjid-al-nia-mah",
+     "name": "Masjid Al Nia' Mah",
+     "x": -4911.0,
+     "y": 16556.2,
+     "waterway": "Châu Phong canal"
+    },
+    {
+     "id": "nha-tho-giao-xu-an-chau",
+     "name": "Nhà thờ An Châu",
+     "x": 23953.1,
+     "y": -14019.8,
+     "waterway": "Hậu River headland"
+    },
+    {
+     "id": "nha-tho-cai-doi",
+     "name": "Nhà thờ Cái Đôi",
+     "x": 31739.8,
+     "y": -20318.7,
+     "waterway": "Hòa Bình canal"
+    },
+    {
+     "id": "chua-ong-bac-quang-dong-hoi-quan",
+     "name": "Chùa Ông Bắc (Long Xuyên)",
+     "x": 28975.3,
+     "y": -20541.9,
+     "waterway": "Long Xuyên River"
+    },
+    {
+     "id": "dinh-than-binh-thuy",
+     "name": "Đình thần Bình Thủy",
+     "x": 15810.1,
+     "y": -5908.0,
+     "waterway": "Bình Thủy canal"
+    },
+    {
+     "id": "thanh-that-long-kien",
+     "name": "Thánh thất Long Kiến",
+     "x": 30914.7,
+     "y": -10729.9,
+     "waterway": "Ông Chưởng River"
+    }
+   ],
+   "applied": true,
+   "implementation": "Applied by Claude: terraces as 12-sided pads (terrain.js, feather 10 m); reflections for mosque-mubarak and the kit mosques / churches / Cao Dai (main.js REFLECT_ALWAYS); quiet streets not applied"
+  },
+  {
+   "water_add": [
+    [
+     [
+      -4022.3,
+      15096.3
+     ],
+     [
+      -4070.1,
+      15107.2
+     ],
+     [
+      -4078.0,
+      15115.3
+     ],
+     [
+      -4078.0,
+      15126.7
+     ],
+     [
+      -4069.9,
+      15134.9
+     ],
+     [
+      -4013.5,
+      15123.6
+     ],
+     [
+      -3971.5,
+      15125.2
+     ],
+     [
+      -3946.2,
+      15107.3
+     ],
+     [
+      -3921.6,
+      15105.7
+     ],
+     [
+      -3898.6,
+      15093.8
+     ],
+     [
+      -3856.9,
+      15086.9
+     ],
+     [
+      -3847.7,
+      15072.6
+     ],
+     [
+      -3856.9,
+      15059.2
+     ],
+     [
+      -3877.2,
+      15060.1
+     ],
+     [
+      -3923.9,
+      15077.0
+     ],
+     [
+      -3964.1,
+      15084.2
+     ],
+     [
+      -3979.9,
+      15097.6
+     ]
+    ],
+    [
+     [
+      -4524.6,
+      15167.2
+     ],
+     [
+      -4546.1,
+      15181.2
+     ],
+     [
+      -4550.4,
+      15191.6
+     ],
+     [
+      -4546.1,
+      15202.4
+     ],
+     [
+      -4535.6,
+      15206.8
+     ],
+     [
+      -4490.1,
+      15184.1
+     ],
+     [
+      -4477.2,
+      15190.3
+     ],
+     [
+      -4460.1,
+      15189.2
+     ],
+     [
+      -4388.5,
+      15172.2
+     ],
+     [
+      -4333.8,
+      15190.9
+     ],
+     [
+      -4317.7,
+      15180.3
+     ],
+     [
+      -4308.3,
+      15188.6
+     ],
+     [
+      -4286.8,
+      15191.8
+     ],
+     [
+      -4261.8,
+      15184.3
+     ],
+     [
+      -4257.1,
+      15175.1
+     ],
+     [
+      -4244.0,
+      15170.2
+     ],
+     [
+      -4238.7,
+      15156.1
+     ],
+     [
+      -4214.9,
+      15148.4
+     ],
+     [
+      -4192.0,
+      15151.9
+     ],
+     [
+      -4169.2,
+      15145.3
+     ],
+     [
+      -4150.7,
+      15129.6
+     ],
+     [
+      -4146.4,
+      15119.0
+     ],
+     [
+      -4150.8,
+      15108.6
+     ],
+     [
+      -4161.6,
+      15104.2
+     ],
+     [
+      -4187.4,
+      15122.6
+     ],
+     [
+      -4225.6,
+      15122.5
+     ],
+     [
+      -4243.5,
+      15127.1
+     ],
+     [
+      -4251.7,
+      15135.1
+     ],
+     [
+      -4253.7,
+      15144.6
+     ],
+     [
+      -4270.4,
+      15140.6
+     ],
+     [
+      -4280.8,
+      15144.8
+     ],
+     [
+      -4286.3,
+      15161.8
+     ],
+     [
+      -4294.1,
+      15148.4
+     ],
+     [
+      -4304.3,
+      15144.0
+     ],
+     [
+      -4324.7,
+      15147.7
+     ],
+     [
+      -4337.3,
+      15161.6
+     ],
+     [
+      -4374.3,
+      15145.8
+     ],
+     [
+      -4396.2,
+      15144.2
+     ],
+     [
+      -4454.9,
+      15160.1
+     ],
+     [
+      -4482.1,
+      15161.3
+     ],
+     [
+      -4489.9,
+      15167.4
+     ],
+     [
+      -4508.6,
+      15162.3
+     ]
+    ],
+    [
+     [
+      -4490.0,
+      14950.0
+     ],
+     [
+      -4480.9,
+      14964.2
+     ],
+     [
+      -4465.1,
+      14962.4
+     ],
+     [
+      -4454.9,
+      14975.8
+     ],
+     [
+      -4438.1,
+      14973.4
+     ],
+     [
+      -4423.0,
+      14983.7
+     ],
+     [
+      -4407.5,
+      14972.0
+     ],
+     [
+      -4396.8,
+      14975.4
+     ],
+     [
+      -4385.1,
+      14970.5
+     ],
+     [
+      -4371.2,
+      14978.4
+     ],
+     [
+      -4359.2,
+      14974.2
+     ],
+     [
+      -4344.6,
+      14983.0
+     ],
+     [
+      -4334.4,
+      14978.7
+     ],
+     [
+      -4328.2,
+      14966.1
+     ],
+     [
+      -4319.0,
+      14969.0
+     ],
+     [
+      -4308.6,
+      14965.6
+     ],
+     [
+      -4303.5,
+      14973.5
+     ],
+     [
+      -4292.8,
+      14977.8
+     ],
+     [
+      -4282.4,
+      14973.4
+     ],
+     [
+      -4276.9,
+      14962.2
+     ],
+     [
+      -4267.0,
+      14965.0
+     ],
+     [
+      -4257.4,
+      14961.8
+     ],
+     [
+      -4251.7,
+      14977.5
+     ],
+     [
+      -4240.8,
+      14982.0
+     ],
+     [
+      -4230.5,
+      14977.7
+     ],
+     [
+      -4225.3,
+      14969.2
+     ],
+     [
+      -4208.9,
+      14971.1
+     ],
+     [
+      -4200.0,
+      14957.5
+     ],
+     [
+      -4204.4,
+      14946.8
+     ],
+     [
+      -4215.0,
+      14942.5
+     ],
+     [
+      -4225.5,
+      14946.7
+     ],
+     [
+      -4230.7,
+      14955.3
+     ],
+     [
+      -4241.0,
+      14952.0
+     ],
+     [
+      -4251.1,
+      14955.2
+     ],
+     [
+      -4256.3,
+      14939.6
+     ],
+     [
+      -4267.0,
+      14935.0
+     ],
+     [
+      -4277.6,
+      14939.4
+     ],
+     [
+      -4283.2,
+      14950.7
+     ],
+     [
+      -4293.0,
+      14947.8
+     ],
+     [
+      -4303.4,
+      14951.1
+     ],
+     [
+      -4308.5,
+      14943.2
+     ],
+     [
+      -4319.2,
+      14939.0
+     ],
+     [
+      -4329.6,
+      14943.4
+     ],
+     [
+      -4335.1,
+      14955.7
+     ],
+     [
+      -4345.2,
+      14953.1
+     ],
+     [
+      -4356.0,
+      14957.4
+     ],
+     [
+      -4365.4,
+      14949.5
+     ],
+     [
+      -4383.3,
+      14953.3
+     ],
+     [
+      -4397.0,
+      14945.4
+     ],
+     [
+      -4412.5,
+      14957.1
+     ],
+     [
+      -4423.0,
+      14953.7
+     ],
+     [
+      -4433.7,
+      14957.4
+     ],
+     [
+      -4443.4,
+      14948.1
+     ],
+     [
+      -4459.3,
+      14949.9
+     ],
+     [
+      -4464.4,
+      14939.8
+     ],
+     [
+      -4474.8,
+      14935.4
+     ],
+     [
+      -4485.6,
+      14939.8
+     ]
+    ],
+    [
+     [
+      -5309.0,
+      16784.8
+     ],
+     [
+      -5304.6,
+      16795.8
+     ],
+     [
+      -5294.5,
+      16800.8
+     ],
+     [
+      -5290.4,
+      16815.5
+     ],
+     [
+      -5280.8,
+      16820.9
+     ],
+     [
+      -5277.5,
+      16834.1
+     ],
+     [
+      -5283.6,
+      16859.3
+     ],
+     [
+      -5279.2,
+      16870.6
+     ],
+     [
+      -5281.8,
+      16879.9
+     ],
+     [
+      -5264.4,
+      16911.5
+     ],
+     [
+      -5263.8,
+      16922.0
+     ],
+     [
+      -5250.0,
+      16931.5
+     ],
+     [
+      -5244.9,
+      16944.3
+     ],
+     [
+      -5228.7,
+      16947.2
+     ],
+     [
+      -5220.8,
+      16939.2
+     ],
+     [
+      -5220.7,
+      16927.9
+     ],
+     [
+      -5234.8,
+      16917.7
+     ],
+     [
+      -5256.2,
+      16868.6
+     ],
+     [
+      -5249.9,
+      16842.7
+     ],
+     [
+      -5252.2,
+      16818.4
+     ],
+     [
+      -5264.8,
+      16808.6
+     ],
+     [
+      -5269.1,
+      16794.4
+     ],
+     [
+      -5279.5,
+      16788.7
+     ],
+     [
+      -5278.6,
+      16781.8
+     ],
+     [
+      -5268.3,
+      16780.7
+     ],
+     [
+      -5260.4,
+      16772.8
+     ],
+     [
+      -5258.1,
+      16749.0
+     ],
+     [
+      -5261.4,
+      16726.7
+     ],
+     [
+      -5279.2,
+      16701.0
+     ],
+     [
+      -5290.5,
+      16701.0
+     ],
+     [
+      -5298.7,
+      16709.3
+     ],
+     [
+      -5298.6,
+      16720.6
+     ],
+     [
+      -5290.0,
+      16729.8
+     ],
+     [
+      -5285.8,
+      16757.3
+     ],
+     [
+      -5289.4,
+      16770.0
+     ],
+     [
+      -5304.5,
+      16774.5
+     ]
+    ],
+    [
+     [
+      -5297.1,
+      16648.9
+     ],
+     [
+      -5325.9,
+      16651.4
+     ],
+     [
+      -5334.8,
+      16664.8
+     ],
+     [
+      -5333.1,
+      16702.9
+     ],
+     [
+      -5319.4,
+      16712.3
+     ],
+     [
+      -5308.6,
+      16707.9
+     ],
+     [
+      -5304.0,
+      16695.1
+     ],
+     [
+      -5292.7,
+      16686.0
+     ],
+     [
+      -5288.0,
+      16662.9
+     ]
+    ],
+    [
+     [
+      -5380.0,
+      16501.7
+     ],
+     [
+      -5375.9,
+      16542.9
+     ],
+     [
+      -5353.9,
+      16591.9
+     ],
+     [
+      -5377.0,
+      16599.7
+     ],
+     [
+      -5380.5,
+      16616.0
+     ],
+     [
+      -5367.0,
+      16625.4
+     ],
+     [
+      -5346.3,
+      16622.2
+     ],
+     [
+      -5336.6,
+      16610.0
+     ],
+     [
+      -5313.9,
+      16602.4
+     ],
+     [
+      -5309.3,
+      16591.9
+     ],
+     [
+      -5312.8,
+      16572.5
+     ],
+     [
+      -5328.5,
+      16562.0
+     ],
+     [
+      -5323.4,
+      16535.4
+     ],
+     [
+      -5335.8,
+      16515.2
+     ],
+     [
+      -5334.4,
+      16491.8
+     ],
+     [
+      -5341.2,
+      16478.7
+     ],
+     [
+      -5329.4,
+      16468.0
+     ],
+     [
+      -5332.7,
+      16451.8
+     ],
+     [
+      -5343.3,
+      16447.4
+     ],
+     [
+      -5353.9,
+      16451.8
+     ],
+     [
+      -5358.3,
+      16462.6
+     ],
+     [
+      -5351.8,
+      16476.6
+     ],
+     [
+      -5377.2,
+      16484.3
+     ]
+    ],
+    [
+     [
+      -5358.2,
+      16413.5
+     ],
+     [
+      -5348.6,
+      16427.9
+     ],
+     [
+      -5337.5,
+      16427.8
+     ],
+     [
+      -5329.5,
+      16419.9
+     ],
+     [
+      -5329.4,
+      16408.2
+     ],
+     [
+      -5337.9,
+      16398.6
+     ],
+     [
+      -5327.6,
+      16383.0
+     ],
+     [
+      -5336.7,
+      16369.4
+     ],
+     [
+      -5348.3,
+      16369.3
+     ],
+     [
+      -5356.4,
+      16377.2
+     ],
+     [
+      -5356.4,
+      16388.9
+     ],
+     [
+      -5348.0,
+      16398.5
+     ]
+    ],
+    [
+     [
+      -5459.9,
+      16090.3
+     ],
+     [
+      -5447.0,
+      16116.6
+     ],
+     [
+      -5445.4,
+      16139.9
+     ],
+     [
+      -5427.3,
+      16154.5
+     ],
+     [
+      -5419.1,
+      16184.1
+     ],
+     [
+      -5424.6,
+      16196.4
+     ],
+     [
+      -5425.1,
+      16216.6
+     ],
+     [
+      -5434.7,
+      16221.9
+     ],
+     [
+      -5438.9,
+      16232.1
+     ],
+     [
+      -5431.9,
+      16258.4
+     ],
+     [
+      -5436.4,
+      16270.0
+     ],
+     [
+      -5428.7,
+      16307.9
+     ],
+     [
+      -5429.9,
+      16365.8
+     ],
+     [
+      -5413.7,
+      16376.1
+     ],
+     [
+      -5409.1,
+      16390.7
+     ],
+     [
+      -5393.3,
+      16394.0
+     ],
+     [
+      -5383.6,
+      16379.8
+     ],
+     [
+      -5388.0,
+      16369.4
+     ],
+     [
+      -5401.4,
+      16363.3
+     ],
+     [
+      -5400.4,
+      16312.5
+     ],
+     [
+      -5389.0,
+      16297.0
+     ],
+     [
+      -5391.2,
+      16278.9
+     ],
+     [
+      -5396.9,
+      16271.3
+     ],
+     [
+      -5393.5,
+      16254.5
+     ],
+     [
+      -5401.3,
+      16245.1
+     ],
+     [
+      -5395.7,
+      16233.1
+     ],
+     [
+      -5399.5,
+      16222.2
+     ],
+     [
+      -5395.8,
+      16209.3
+     ],
+     [
+      -5385.3,
+      16203.7
+     ],
+     [
+      -5378.4,
+      16185.3
+     ],
+     [
+      -5379.7,
+      16162.0
+     ],
+     [
+      -5387.8,
+      16153.6
+     ],
+     [
+      -5397.3,
+      16152.1
+     ],
+     [
+      -5408.3,
+      16131.5
+     ],
+     [
+      -5417.1,
+      16126.4
+     ],
+     [
+      -5406.1,
+      16110.0
+     ],
+     [
+      -5411.0,
+      16085.0
+     ],
+     [
+      -5427.8,
+      16074.3
+     ],
+     [
+      -5446.2,
+      16070.0
+     ],
+     [
+      -5456.8,
+      16074.7
+     ]
+    ],
+    [
+     [
+      -5522.7,
+      15684.6
+     ],
+     [
+      -5510.0,
+      15716.3
+     ],
+     [
+      -5521.7,
+      15739.8
+     ],
+     [
+      -5505.7,
+      15777.8
+     ],
+     [
+      -5514.4,
+      15783.6
+     ],
+     [
+      -5518.7,
+      15793.6
+     ],
+     [
+      -5514.6,
+      15817.9
+     ],
+     [
+      -5519.4,
+      15829.5
+     ],
+     [
+      -5517.2,
+      15846.6
+     ],
+     [
+      -5502.5,
+      15865.9
+     ],
+     [
+      -5492.0,
+      15899.7
+     ],
+     [
+      -5497.5,
+      15934.9
+     ],
+     [
+      -5489.0,
+      15948.9
+     ],
+     [
+      -5491.6,
+      15965.4
+     ],
+     [
+      -5478.1,
+      15985.6
+     ],
+     [
+      -5462.0,
+      15989.4
+     ],
+     [
+      -5458.9,
+      15996.1
+     ],
+     [
+      -5458.3,
+      16016.2
+     ],
+     [
+      -5463.1,
+      16026.9
+     ],
+     [
+      -5481.8,
+      16042.9
+     ],
+     [
+      -5486.1,
+      16053.0
+     ],
+     [
+      -5481.7,
+      16064.0
+     ],
+     [
+      -5470.9,
+      16068.4
+     ],
+     [
+      -5460.6,
+      16064.1
+     ],
+     [
+      -5455.8,
+      16056.5
+     ],
+     [
+      -5439.5,
+      16055.2
+     ],
+     [
+      -5421.8,
+      16037.3
+     ],
+     [
+      -5414.7,
+      16002.0
+     ],
+     [
+      -5423.7,
+      15977.2
+     ],
+     [
+      -5431.5,
+      15972.8
+     ],
+     [
+      -5436.4,
+      15961.6
+     ],
+     [
+      -5455.7,
+      15949.4
+     ],
+     [
+      -5451.6,
+      15930.5
+     ],
+     [
+      -5465.4,
+      15914.8
+     ],
+     [
+      -5463.2,
+      15904.3
+     ],
+     [
+      -5455.5,
+      15899.5
+     ],
+     [
+      -5451.2,
+      15889.1
+     ],
+     [
+      -5460.2,
+      15864.9
+     ],
+     [
+      -5473.6,
+      15855.2
+     ],
+     [
+      -5466.9,
+      15840.6
+     ],
+     [
+      -5479.0,
+      15824.0
+     ],
+     [
+      -5472.5,
+      15795.1
+     ],
+     [
+      -5475.8,
+      15784.8
+     ],
+     [
+      -5468.5,
+      15767.2
+     ],
+     [
+      -5478.0,
+      15740.2
+     ],
+     [
+      -5471.0,
+      15727.0
+     ],
+     [
+      -5477.6,
+      15713.4
+     ],
+     [
+      -5470.5,
+      15704.8
+     ],
+     [
+      -5470.4,
+      15693.6
+     ],
+     [
+      -5478.6,
+      15685.3
+     ],
+     [
+      -5492.0,
+      15685.1
+     ],
+     [
+      -5497.1,
+      15674.4
+     ],
+     [
+      -5507.3,
+      15670.0
+     ],
+     [
+      -5518.3,
+      15674.4
+     ]
+    ],
+    [
+     [
+      -5640.6,
+      15644.4
+     ],
+     [
+      -5635.9,
+      15667.3
+     ],
+     [
+      -5640.5,
+      15678.8
+     ],
+     [
+      -5639.2,
+      15700.3
+     ],
+     [
+      -5631.0,
+      15708.6
+     ],
+     [
+      -5619.7,
+      15708.7
+     ],
+     [
+      -5611.3,
+      15700.1
+     ],
+     [
+      -5607.5,
+      15658.4
+     ],
+     [
+      -5621.2,
+      15636.7
+     ],
+     [
+      -5632.7,
+      15636.7
+     ]
+    ]
+   ],
+   "water_add_note": "Claude: open water under the raft village that the 20 m mask reads as land (raft roofs); added to the masks only",
+   "id": "river-lang-be-chau-doc",
+   "place": "river-lang-be-chau-doc",
+   "applied": false,
+   "note": "All 222 floating rafts, walkways, sampans, feed boats and Pha Chau Giang ferries sit strictly on verified open river water (waterAt >= 0.62, runtime terrain.waterHeightAt = 0.00 m). Request for Claude: (1) add river-lang-be-chau-doc (or child meshes river-chaudoc-rafts, river-chaudoc-boats, river-chaudoc-ferries) to REFLECT_ALWAYS so the rainbow raft village and ferries reflect crisply in the Hau River; (2) optional future water-mask refinement along the Da Phuoc bank (y=16000..16880) where Sentinel-2 read dense metal raft roofs as ~15-30 m of dry bank (currently handled cleanly with zero clipping).",
+   "reflect_always": [
+    "river-lang-be-chau-doc"
+   ],
+   "masks": [],
+   "patches": [],
+   "implementation": "Claude pending: add river place group to REFLECT_ALWAYS for crisp water reflections (see note in place entry)"
+  },
+  {
+   "id": "river-cho-noi-long-xuyen",
+   "place": "river-cho-noi-long-xuyen",
+   "applied": true,
+   "note": "All 66 floating market trading boats, parasol sampans and O Moi ferries sit in wide open Hau River water (waterAt >= 0.90, runtime terrain.waterHeightAt = 0.00 m; zero terrain or water-mask changes needed). Request for Claude: add river-cho-noi-long-xuyen (child meshes river-longxuyen-boats, river-longxuyen-ferries) to REFLECT_ALWAYS so the boats, produce, parasols and cay beo poles reflect crisply in the Hau River.",
+   "reflect_always": [
+    "river-cho-noi-long-xuyen"
+   ],
+   "masks": [],
+   "patches": [],
+   "implementation": "Applied by Claude 2026-11-26: added to REFLECT_ALWAYS in web/src/main.js."
+  },
+  {
+   "id": "river-ton-duc-thang",
+   "place": "river-ton-duc-thang",
+   "applied": true,
+   "note": "All 7 island memorial park structures (1998 Memorial Hall, 1887 Childhood Stilt House, ceremonial yard/canal/arched bridge, SW Exhibition Hall, North Gallery, Yak-40 VN-A452, and Main Entrance Gate) sit on flat Cu Lao Ong Ho island terrain (scene_h 1.05..3.92 m) with -1.5 m foundation skirts (zero terrain patches required). The eastern Hau River landing (Ben tau Cu Lao Ong Ho) and historic Tau Giang canh launches sit in wide verified open Hau River water (waterAt 0.81..0.99, waterHeightAt = 0.00 m; zero water-mask edits required). Request for Claude: (1) add river-ton-duc-thang to REFLECT_ALWAYS in web/src/main.js so the riverside welcome pavilion, pier, and moored Tau Giang canh launches reflect in the Hau River; (2) optional polish: suppress the short generic OSM footbridge mesh at (29638, -18176) in roads3d/roads.py where our sculpted white-balustraded arched canal bridge stands.",
+   "reflect_always": [
+    "river-ton-duc-thang"
+   ],
+   "masks": [],
+   "patches": [],
+   "implementation": "Applied by Claude 2026-11-26: added to REFLECT_ALWAYS in web/src/main.js. Optional OSM footbridge suppression not done (not visible in the reviewed views)."
+  },
+  {
+   "id": "final-tra-su",
+   "applied": true,
+   "reason": "Trà Sư wetland reflections, real OSM bamboo boardwalk routes replacing illustrative trasu.json boardwalk, and small trasu-forest trunk clearing around the 23 m Observation Tower & rowing canal.",
+   "reflect_always_request": "final-tra-su",
+   "trasu_boardwalk_correction": {
+    "note": "web/data/trasu.json boardwalk is illustrative (-680,880 to 570,600 local = scene -13715,971 to -12465,1251), 350 m south of the real core loop and 600 m north of the real west entry Cầu Tre Vạn Bước. Recommend retiring or replacing the illustrative boardwalk with the real OSM routes below (our authored final-trasu-bamboo-bridge models already render both sections in 3D).",
+    "west_entry_cau_tre_osm_1380659610_scene_EN": [
+     [
+      -14021.5,
+      365.2
+     ],
+     [
+      -14006.1,
+      370.0
+     ],
+     [
+      -13989.9,
+      373.5
+     ],
+     [
+      -13972.7,
+      372.5
+     ],
+     [
+      -13949.8,
+      371.6
+     ],
+     [
+      -13920.2,
+      370.2
+     ],
+     [
+      -13895.9,
+      369.9
+     ],
+     [
+      -13862.1,
+      371.8
+     ],
+     [
+      -13843.5,
+      371.9
+     ],
+     [
+      -13824.8,
+      376.7
+     ],
+     [
+      -13803.7,
+      385.8
+     ]
+    ],
+    "west_entry_cau_tre_trasu_local_XZ": [
+     [
+      -986.1,
+      1485.9
+     ],
+     [
+      -970.7,
+      1481.1
+     ],
+     [
+      -954.5,
+      1477.6
+     ],
+     [
+      -937.3,
+      1478.6
+     ],
+     [
+      -914.4,
+      1479.5
+     ],
+     [
+      -884.8,
+      1480.9
+     ],
+     [
+      -860.5,
+      1481.2
+     ],
+     [
+      -826.7,
+      1479.3
+     ],
+     [
+      -808.1,
+      1479.2
+     ],
+     [
+      -789.4,
+      1474.4
+     ],
+     [
+      -768.3,
+      1465.3
+     ]
+    ],
+    "core_loop_osm_1380648021_scene_EN": [
+     [
+      -12712.0,
+      1569.6
+     ],
+     [
+      -12704.3,
+      1574.0
+     ],
+     [
+      -12698.5,
+      1575.3
+     ],
+     [
+      -12691.5,
+      1576.8
+     ],
+     [
+      -12682.6,
+      1578.6
+     ],
+     [
+      -12676.9,
+      1579.0
+     ],
+     [
+      -12671.0,
+      1577.2
+     ],
+     [
+      -12666.3,
+      1573.7
+     ],
+     [
+      -12661.2,
+      1572.8
+     ],
+     [
+      -12653.3,
+      1573.4
+     ],
+     [
+      -12646.7,
+      1576.2
+     ],
+     [
+      -12645.6,
+      1581.2
+     ],
+     [
+      -12647.0,
+      1590.7
+     ],
+     [
+      -12650.5,
+      1598.2
+     ],
+     [
+      -12651.9,
+      1604.4
+     ],
+     [
+      -12651.8,
+      1610.1
+     ],
+     [
+      -12653.5,
+      1616.5
+     ],
+     [
+      -12657.0,
+      1616.5
+     ],
+     [
+      -12661.6,
+      1616.0
+     ],
+     [
+      -12669.1,
+      1614.9
+     ],
+     [
+      -12675.4,
+      1612.6
+     ],
+     [
+      -12685.2,
+      1604.8
+     ],
+     [
+      -12690.3,
+      1603.6
+     ],
+     [
+      -12696.7,
+      1603.9
+     ],
+     [
+      -12699.9,
+      1603.2
+     ],
+     [
+      -12711.4,
+      1599.4
+     ],
+     [
+      -12723.5,
+      1596.5
+     ],
+     [
+      -12730.1,
+      1595.2
+     ]
+    ],
+    "core_loop_trasu_local_XZ": [
+     [
+      323.4,
+      281.5
+     ],
+     [
+      331.1,
+      277.1
+     ],
+     [
+      336.9,
+      275.8
+     ],
+     [
+      343.9,
+      274.3
+     ],
+     [
+      352.8,
+      272.5
+     ],
+     [
+      358.5,
+      272.1
+     ],
+     [
+      364.4,
+      273.9
+     ],
+     [
+      369.1,
+      277.4
+     ],
+     [
+      374.2,
+      278.3
+     ],
+     [
+      382.1,
+      277.7
+     ],
+     [
+      388.7,
+      274.9
+     ],
+     [
+      389.8,
+      269.9
+     ],
+     [
+      388.4,
+      260.4
+     ],
+     [
+      384.9,
+      252.9
+     ],
+     [
+      383.5,
+      246.7
+     ],
+     [
+      383.6,
+      241.0
+     ],
+     [
+      381.9,
+      234.6
+     ],
+     [
+      378.4,
+      234.6
+     ],
+     [
+      373.8,
+      235.1
+     ],
+     [
+      366.3,
+      236.2
+     ],
+     [
+      360.0,
+      238.5
+     ],
+     [
+      350.2,
+      246.3
+     ],
+     [
+      345.1,
+      247.5
+     ],
+     [
+      338.7,
+      247.2
+     ],
+     [
+      335.5,
+      247.9
+     ],
+     [
+      324.0,
+      251.7
+     ],
+     [
+      311.9,
+      254.6
+     ],
+     [
+      305.3,
+      255.9
+     ]
+    ]
+   },
+   "trasu_forest_clearings_scene_EN": [
+    {
+     "id": "tower-and-rowing-canal",
+     "x": -12744.0,
+     "y": 1600.0,
+     "radius_m": 24.0,
+     "reason": "Keep procedural trasu-forest melaleuca trunks clear of the 23 m Observation Tower shaft (-12732.6, 1623.3) and core rowing canal dock (-12752, 1596)"
+    }
+   ],
+   "real_straight_canal_beside_tower_scene_EN": [
+    [
+     -12782.0,
+     1750.0
+    ],
+    [
+     -12764.0,
+     1660.0
+    ],
+    [
+     -12752.0,
+     1595.0
+    ],
+    [
+     -12740.0,
+     1530.0
+    ],
+    [
+     -12722.0,
+     1440.0
+    ]
+   ],
+   "water_add": [
+    [
+     [
+      -14136.0,
+      336.0
+     ],
+     [
+      -14048.0,
+      352.0
+     ],
+     [
+      -14038.0,
+      278.0
+     ],
+     [
+      -14122.0,
+      260.0
+     ]
+    ]
+   ],
+   "roads3d_bridge_suppression_request": {
+    "note": "CRITICAL visual fix for Claude (roads.py / roads3d.js): OSM tags the Tra Su bamboo boardwalks (ways 1380648021 core loop & 1380659610 west entry) as bridge=boardwalk, highway=footway, causing roads3d.js to extrude a giant ~12 m tall elevated highway bridge arch directly above our authored +1.35 m bamboo boardwalks (and a duplicate bridge deck over Cau Kieu OSM 1380843674 and core footbridge 1380648022). Suppressing roads3d bridge extrusion for these 4 OSM ways / bboxes removes the giant brown overpass arch immediately.",
+    "osm_way_ids": [
+     1380648021,
+     1380659610,
+     1380843674,
+     1380648022
+    ],
+    "bboxes_scene_EN": [
+     [
+      -12755,
+      1538,
+      -12640,
+      1622
+     ],
+     [
+      -14025,
+      360,
+      -13800,
+      390
+     ],
+     [
+      -14185,
+      322,
+      -14130,
+      344
+     ]
+    ]
+   },
+   "implementation": "Applied by Claude 2026-11-26: REFLECT_ALWAYS final-tra-su (main.js); the 4 boardwalk / footbridge OSM ways left out of the 3D roads (roads.py reads roads3d_bridge_suppression_request); the illustrative trasu.json boardwalk retired (trasu.py, trasu.js); the wetland core kept flooded under the boardwalks and huts (trasu.py: bridge ways not dry, 6 m building margin, fade from the reserve edge only); forest clearings around every visitor building and deck plus the tower clearing (trasu.py clearings, wetland-map.js)."
+  },
+  {
+   "id": "final-tuc-dup",
+   "applied": true,
+   "reason": "Ho Tuc Dup (Suoi Ca Than) triangular foot-of-hill lake polygon + optional flat court terrace under Den tuong niem Liet si (-23787, -21287) + REFLECT_ALWAYS for final-tuc-dup.",
+   "reflect_always_request": "final-tuc-dup",
+   "lake": {
+    "name": "final-tuc-dup-lake",
+    "level_m": 8.4,
+    "polygon_scene_EN": [
+     [
+      -23855.0,
+      -21398.0
+     ],
+     [
+      -23755.0,
+      -21358.0
+     ],
+     [
+      -23760.0,
+      -21464.0
+     ],
+     [
+      -23832.0,
+      -21462.0
+     ]
+    ],
+    "note": "Triangular dark-green pond (Ho Tuc Dup / Suoi Ca Than) directly south of the entrance avenue, verified on Esri z18.",
+    "jade": 0.4,
+    "jade_note": "Claude 2026-11-26: dark green pond, not turquoise (terrain.js jade 0..1)"
+   },
+   "water_add": [
+    [
+     [
+      -23855.0,
+      -21398.0
+     ],
+     [
+      -23755.0,
+      -21358.0
+     ],
+     [
+      -23760.0,
+      -21464.0
+     ],
+     [
+      -23832.0,
+      -21462.0
+     ]
+    ]
+   ],
+   "masks": [
+    {
+     "kind": "flat-court",
+     "target_height_m": 12.8,
+     "feather_m": 6.0,
+     "polygon_scene_EN": [
+      [
+       -23806,
+       -21270
+      ],
+      [
+       -23768,
+       -21270
+      ],
+      [
+       -23768,
+       -21308
+      ],
+      [
+       -23806,
+       -21308
+      ]
+     ],
+     "certainty": "Esri z18 + VnExpress R10 verified flat ceremonial court under Den tho Liet si"
+    }
+   ],
+   "implementation": "Applied by Claude 2026-11-26: lake and flat court applied by terrain.js from this entry (lake jade 0.4: dark green); REFLECT_ALWAYS final-tuc-dup (main.js)."
+  },
+  {
+   "id": "final-nui-sap",
+   "place": "final-nui-sap",
+   "applied": true,
+   "lake": {
+    "name": "final-nui-sap-lake",
+    "level_m": 6.5,
+    "polygon_scene_EN": [
+     [
+      10068,
+      -33882
+     ],
+     [
+      10112,
+      -33878
+     ],
+     [
+      10150,
+      -33895
+     ],
+     [
+      10178,
+      -33920
+     ],
+     [
+      10212,
+      -33935
+     ],
+     [
+      10256,
+      -33924
+     ],
+     [
+      10275,
+      -33938
+     ],
+     [
+      10240,
+      -33960
+     ],
+     [
+      10190,
+      -33968
+     ],
+     [
+      10178,
+      -33998
+     ],
+     [
+      10210,
+      -34018
+     ],
+     [
+      10256,
+      -34038
+     ],
+     [
+      10290,
+      -34068
+     ],
+     [
+      10294,
+      -34112
+     ],
+     [
+      10265,
+      -34132
+     ],
+     [
+      10210,
+      -34128
+     ],
+     [
+      10142,
+      -34124
+     ],
+     [
+      10095,
+      -34106
+     ],
+     [
+      10055,
+      -34078
+     ],
+     [
+      10044,
+      -34035
+     ],
+     [
+      10045,
+      -33978
+     ],
+     [
+      10058,
+      -33942
+     ],
+     [
+      10060,
+      -33906
+     ],
+     [
+      10068,
+      -33882
+     ]
+    ],
+    "notes": "Full Esri z18 quarry basin of Ho Ong Thoai (main northern lobe + larger southern basin missed by OSM 142226201)."
+   },
+   "lakes": [
+    {
+     "name": "final-nui-sap-lake",
+     "level_m": 6.5,
+     "polygon_scene_EN": [
+      [
+       10068,
+       -33882
+      ],
+      [
+       10112,
+       -33878
+      ],
+      [
+       10150,
+       -33895
+      ],
+      [
+       10178,
+       -33920
+      ],
+      [
+       10212,
+       -33935
+      ],
+      [
+       10256,
+       -33924
+      ],
+      [
+       10275,
+       -33938
+      ],
+      [
+       10240,
+       -33960
+      ],
+      [
+       10190,
+       -33968
+      ],
+      [
+       10178,
+       -33998
+      ],
+      [
+       10210,
+       -34018
+      ],
+      [
+       10256,
+       -34038
+      ],
+      [
+       10290,
+       -34068
+      ],
+      [
+       10294,
+       -34112
+      ],
+      [
+       10265,
+       -34132
+      ],
+      [
+       10210,
+       -34128
+      ],
+      [
+       10142,
+       -34124
+      ],
+      [
+       10095,
+       -34106
+      ],
+      [
+       10055,
+       -34078
+      ],
+      [
+       10044,
+       -34035
+      ],
+      [
+       10045,
+       -33978
+      ],
+      [
+       10058,
+       -33942
+      ],
+      [
+       10060,
+       -33906
+      ],
+      [
+       10068,
+       -33882
+      ]
+     ]
+    },
+    {
+     "name": "final-nui-sap-south-lake-west",
+     "level_m": 3.5,
+     "polygon_scene_EN": [
+      [
+       10294.68,
+       -34902.38
+      ],
+      [
+       10301.72,
+       -34895.36
+      ],
+      [
+       10306.42,
+       -34893.02
+      ],
+      [
+       10311.12,
+       -34893.02
+      ],
+      [
+       10314.64,
+       -34889.51
+      ],
+      [
+       10314.63,
+       -34877.85
+      ],
+      [
+       10316.97,
+       -34873.17
+      ],
+      [
+       10314.62,
+       -34870.84
+      ],
+      [
+       10314.62,
+       -34861.5
+      ],
+      [
+       10322.83,
+       -34853.33
+      ],
+      [
+       10339.28,
+       -34855.65
+      ],
+      [
+       10345.15,
+       -34849.8
+      ],
+      [
+       10342.79,
+       -34835.8
+      ],
+      [
+       10346.32,
+       -34832.29
+      ],
+      [
+       10360.41,
+       -34832.28
+      ],
+      [
+       10365.11,
+       -34836.95
+      ],
+      [
+       10379.22,
+       -34836.94
+      ],
+      [
+       10383.91,
+       -34832.26
+      ],
+      [
+       10388.61,
+       -34832.25
+      ],
+      [
+       10399.18,
+       -34824.07
+      ],
+      [
+       10399.18,
+       -34819.41
+      ],
+      [
+       10409.74,
+       -34808.9
+      ],
+      [
+       10414.44,
+       -34808.89
+      ],
+      [
+       10420.31,
+       -34803.05
+      ],
+      [
+       10426.17,
+       -34794.87
+      ],
+      [
+       10430.87,
+       -34792.54
+      ],
+      [
+       10454.37,
+       -34792.52
+      ],
+      [
+       10456.72,
+       -34790.18
+      ],
+      [
+       10461.42,
+       -34790.18
+      ],
+      [
+       10469.64,
+       -34782.0
+      ],
+      [
+       10470.8,
+       -34766.83
+      ],
+      [
+       10494.29,
+       -34757.47
+      ],
+      [
+       10498.99,
+       -34757.46
+      ],
+      [
+       10513.09,
+       -34748.12
+      ],
+      [
+       10531.88,
+       -34748.1
+      ],
+      [
+       10543.63,
+       -34755.09
+      ],
+      [
+       10550.69,
+       -34755.09
+      ],
+      [
+       10555.39,
+       -34766.76
+      ],
+      [
+       10564.79,
+       -34764.42
+      ],
+      [
+       10567.14,
+       -34766.75
+      ],
+      [
+       10569.48,
+       -34762.08
+      ],
+      [
+       10574.19,
+       -34762.08
+      ],
+      [
+       10578.89,
+       -34766.74
+      ],
+      [
+       10590.64,
+       -34764.39
+      ],
+      [
+       10592.99,
+       -34766.73
+      ],
+      [
+       10611.79,
+       -34766.71
+      ],
+      [
+       10617.67,
+       -34774.86
+      ],
+      [
+       10615.33,
+       -34779.53
+      ],
+      [
+       10618.86,
+       -34783.03
+      ],
+      [
+       10635.31,
+       -34783.02
+      ],
+      [
+       10640.0,
+       -34778.35
+      ],
+      [
+       10643.53,
+       -34779.51
+      ],
+      [
+       10645.88,
+       -34788.85
+      ],
+      [
+       10652.94,
+       -34798.19
+      ],
+      [
+       10652.95,
+       -34807.52
+      ],
+      [
+       10648.26,
+       -34814.53
+      ],
+      [
+       10648.26,
+       -34821.53
+      ],
+      [
+       10640.04,
+       -34822.71
+      ],
+      [
+       10632.99,
+       -34829.71
+      ],
+      [
+       10628.29,
+       -34822.72
+      ],
+      [
+       10618.89,
+       -34818.05
+      ],
+      [
+       10617.71,
+       -34828.56
+      ],
+      [
+       10622.43,
+       -34847.24
+      ],
+      [
+       10629.49,
+       -34856.56
+      ],
+      [
+       10629.49,
+       -34861.24
+      ],
+      [
+       10653.01,
+       -34879.89
+      ],
+      [
+       10653.02,
+       -34889.23
+      ],
+      [
+       10630.69,
+       -34895.08
+      ],
+      [
+       10627.17,
+       -34891.59
+      ],
+      [
+       10629.52,
+       -34889.25
+      ],
+      [
+       10628.34,
+       -34888.09
+      ],
+      [
+       10621.29,
+       -34890.43
+      ],
+      [
+       10618.95,
+       -34888.09
+      ],
+      [
+       10616.59,
+       -34890.43
+      ],
+      [
+       10604.84,
+       -34890.44
+      ],
+      [
+       10595.45,
+       -34888.11
+      ],
+      [
+       10590.74,
+       -34881.11
+      ],
+      [
+       10586.03,
+       -34881.11
+      ],
+      [
+       10577.8,
+       -34868.28
+      ],
+      [
+       10594.23,
+       -34849.59
+      ],
+      [
+       10591.88,
+       -34837.92
+      ],
+      [
+       10585.99,
+       -34832.09
+      ],
+      [
+       10577.78,
+       -34847.27
+      ],
+      [
+       10571.91,
+       -34848.44
+      ],
+      [
+       10570.73,
+       -34840.27
+      ],
+      [
+       10563.67,
+       -34830.95
+      ],
+      [
+       10561.31,
+       -34819.27
+      ],
+      [
+       10553.08,
+       -34813.44
+      ],
+      [
+       10546.04,
+       -34820.45
+      ],
+      [
+       10541.33,
+       -34820.45
+      ],
+      [
+       10531.95,
+       -34832.13
+      ],
+      [
+       10517.85,
+       -34822.81
+      ],
+      [
+       10503.75,
+       -34832.16
+      ],
+      [
+       10496.71,
+       -34832.16
+      ],
+      [
+       10494.35,
+       -34829.83
+      ],
+      [
+       10493.19,
+       -34842.67
+      ],
+      [
+       10488.5,
+       -34847.35
+      ],
+      [
+       10488.5,
+       -34856.68
+      ],
+      [
+       10483.8,
+       -34866.03
+      ],
+      [
+       10483.81,
+       -34870.69
+      ],
+      [
+       10474.43,
+       -34889.38
+      ],
+      [
+       10470.9,
+       -34892.89
+      ],
+      [
+       10459.15,
+       -34892.9
+      ],
+      [
+       10456.81,
+       -34895.23
+      ],
+      [
+       10452.11,
+       -34895.23
+      ],
+      [
+       10448.59,
+       -34898.74
+      ],
+      [
+       10450.94,
+       -34901.07
+      ],
+      [
+       10442.71,
+       -34904.58
+      ],
+      [
+       10436.85,
+       -34910.43
+      ],
+      [
+       10436.85,
+       -34915.09
+      ],
+      [
+       10433.33,
+       -34918.6
+      ],
+      [
+       10426.28,
+       -34918.61
+      ],
+      [
+       10419.23,
+       -34927.95
+      ],
+      [
+       10400.45,
+       -34941.97
+      ],
+      [
+       10395.76,
+       -34941.97
+      ],
+      [
+       10384.01,
+       -34953.66
+      ],
+      [
+       10372.25,
+       -34941.99
+      ],
+      [
+       10362.86,
+       -34939.67
+      ],
+      [
+       10358.15,
+       -34942.01
+      ],
+      [
+       10353.45,
+       -34939.68
+      ],
+      [
+       10348.76,
+       -34944.35
+      ],
+      [
+       10344.06,
+       -34944.35
+      ],
+      [
+       10339.36,
+       -34939.69
+      ],
+      [
+       10332.3,
+       -34939.69
+      ],
+      [
+       10322.9,
+       -34930.36
+      ],
+      [
+       10318.2,
+       -34932.71
+      ],
+      [
+       10313.5,
+       -34932.71
+      ],
+      [
+       10308.79,
+       -34928.04
+      ],
+      [
+       10297.04,
+       -34928.05
+      ],
+      [
+       10291.17,
+       -34922.21
+      ],
+      [
+       10291.16,
+       -34915.22
+      ],
+      [
+       10294.68,
+       -34902.38
+      ]
+     ]
+    },
+    {
+     "name": "final-nui-sap-south-lake-east",
+     "level_m": 3.5,
+     "polygon_scene_EN": [
+      [
+       10661.22,
+       -34888.91
+      ],
+      [
+       10680.24,
+       -34899.3
+      ],
+      [
+       10692.34,
+       -34902.32
+      ],
+      [
+       10701.42,
+       -34900.03
+      ],
+      [
+       10711.49,
+       -34901.11
+      ],
+      [
+       10723.23,
+       -34879.09
+      ],
+      [
+       10731.5,
+       -34881.77
+      ],
+      [
+       10758.36,
+       -34884.86
+      ],
+      [
+       10775.22,
+       -34888.22
+      ],
+      [
+       10791.75,
+       -34897.79
+      ],
+      [
+       10797.64,
+       -34910.62
+      ],
+      [
+       10795.29,
+       -34912.95
+      ],
+      [
+       10804.69,
+       -34919.95
+      ],
+      [
+       10800.0,
+       -34926.96
+      ],
+      [
+       10803.53,
+       -34932.79
+      ],
+      [
+       10810.58,
+       -34932.79
+      ],
+      [
+       10812.92,
+       -34928.11
+      ],
+      [
+       10817.63,
+       -34925.77
+      ],
+      [
+       10823.5,
+       -34929.27
+      ],
+      [
+       10814.12,
+       -34940.96
+      ],
+      [
+       10814.12,
+       -34945.62
+      ],
+      [
+       10811.77,
+       -34947.96
+      ],
+      [
+       10816.47,
+       -34957.3
+      ],
+      [
+       10818.83,
+       -34959.63
+      ],
+      [
+       10818.84,
+       -34968.97
+      ],
+      [
+       10811.79,
+       -34978.31
+      ],
+      [
+       10821.2,
+       -34989.98
+      ],
+      [
+       10814.16,
+       -34992.31
+      ],
+      [
+       10815.34,
+       -35000.48
+      ],
+      [
+       10803.59,
+       -35005.16
+      ],
+      [
+       10798.89,
+       -35000.5
+      ],
+      [
+       10780.09,
+       -35000.51
+      ],
+      [
+       10777.75,
+       -35002.85
+      ],
+      [
+       10770.69,
+       -34995.86
+      ],
+      [
+       10758.94,
+       -34998.2
+      ],
+      [
+       10754.24,
+       -34995.87
+      ],
+      [
+       10744.84,
+       -34988.87
+      ],
+      [
+       10738.95,
+       -34983.04
+      ],
+      [
+       10734.24,
+       -34971.37
+      ],
+      [
+       10730.72,
+       -34967.87
+      ],
+      [
+       10718.96,
+       -34967.88
+      ],
+      [
+       10693.1,
+       -34944.55
+      ],
+      [
+       10676.65,
+       -34944.57
+      ],
+      [
+       10674.3,
+       -34942.24
+      ],
+      [
+       10669.6,
+       -34942.24
+      ],
+      [
+       10667.26,
+       -34944.58
+      ],
+      [
+       10659.02,
+       -34934.08
+      ],
+      [
+       10644.17,
+       -34921.91
+      ],
+      [
+       10648.7,
+       -34897.39
+      ],
+      [
+       10661.22,
+       -34888.91
+      ]
+     ]
+    }
+   ],
+   "water_add": [
+    [
+     [
+      10068,
+      -33882
+     ],
+     [
+      10112,
+      -33878
+     ],
+     [
+      10150,
+      -33895
+     ],
+     [
+      10178,
+      -33920
+     ],
+     [
+      10212,
+      -33935
+     ],
+     [
+      10256,
+      -33924
+     ],
+     [
+      10275,
+      -33938
+     ],
+     [
+      10240,
+      -33960
+     ],
+     [
+      10190,
+      -33968
+     ],
+     [
+      10178,
+      -33998
+     ],
+     [
+      10210,
+      -34018
+     ],
+     [
+      10256,
+      -34038
+     ],
+     [
+      10290,
+      -34068
+     ],
+     [
+      10294,
+      -34112
+     ],
+     [
+      10265,
+      -34132
+     ],
+     [
+      10210,
+      -34128
+     ],
+     [
+      10142,
+      -34124
+     ],
+     [
+      10095,
+      -34106
+     ],
+     [
+      10055,
+      -34078
+     ],
+     [
+      10044,
+      -34035
+     ],
+     [
+      10045,
+      -33978
+     ],
+     [
+      10058,
+      -33942
+     ],
+     [
+      10060,
+      -33906
+     ],
+     [
+      10068,
+      -33882
+     ]
+    ],
+    [
+     [
+      10294.68,
+      -34902.38
+     ],
+     [
+      10301.72,
+      -34895.36
+     ],
+     [
+      10306.42,
+      -34893.02
+     ],
+     [
+      10311.12,
+      -34893.02
+     ],
+     [
+      10314.64,
+      -34889.51
+     ],
+     [
+      10314.63,
+      -34877.85
+     ],
+     [
+      10316.97,
+      -34873.17
+     ],
+     [
+      10314.62,
+      -34870.84
+     ],
+     [
+      10314.62,
+      -34861.5
+     ],
+     [
+      10322.83,
+      -34853.33
+     ],
+     [
+      10339.28,
+      -34855.65
+     ],
+     [
+      10345.15,
+      -34849.8
+     ],
+     [
+      10342.79,
+      -34835.8
+     ],
+     [
+      10346.32,
+      -34832.29
+     ],
+     [
+      10360.41,
+      -34832.28
+     ],
+     [
+      10365.11,
+      -34836.95
+     ],
+     [
+      10379.22,
+      -34836.94
+     ],
+     [
+      10383.91,
+      -34832.26
+     ],
+     [
+      10388.61,
+      -34832.25
+     ],
+     [
+      10399.18,
+      -34824.07
+     ],
+     [
+      10399.18,
+      -34819.41
+     ],
+     [
+      10409.74,
+      -34808.9
+     ],
+     [
+      10414.44,
+      -34808.89
+     ],
+     [
+      10420.31,
+      -34803.05
+     ],
+     [
+      10426.17,
+      -34794.87
+     ],
+     [
+      10430.87,
+      -34792.54
+     ],
+     [
+      10454.37,
+      -34792.52
+     ],
+     [
+      10456.72,
+      -34790.18
+     ],
+     [
+      10461.42,
+      -34790.18
+     ],
+     [
+      10469.64,
+      -34782.0
+     ],
+     [
+      10470.8,
+      -34766.83
+     ],
+     [
+      10494.29,
+      -34757.47
+     ],
+     [
+      10498.99,
+      -34757.46
+     ],
+     [
+      10513.09,
+      -34748.12
+     ],
+     [
+      10531.88,
+      -34748.1
+     ],
+     [
+      10543.63,
+      -34755.09
+     ],
+     [
+      10550.69,
+      -34755.09
+     ],
+     [
+      10555.39,
+      -34766.76
+     ],
+     [
+      10564.79,
+      -34764.42
+     ],
+     [
+      10567.14,
+      -34766.75
+     ],
+     [
+      10569.48,
+      -34762.08
+     ],
+     [
+      10574.19,
+      -34762.08
+     ],
+     [
+      10578.89,
+      -34766.74
+     ],
+     [
+      10590.64,
+      -34764.39
+     ],
+     [
+      10592.99,
+      -34766.73
+     ],
+     [
+      10611.79,
+      -34766.71
+     ],
+     [
+      10617.67,
+      -34774.86
+     ],
+     [
+      10615.33,
+      -34779.53
+     ],
+     [
+      10618.86,
+      -34783.03
+     ],
+     [
+      10635.31,
+      -34783.02
+     ],
+     [
+      10640.0,
+      -34778.35
+     ],
+     [
+      10643.53,
+      -34779.51
+     ],
+     [
+      10645.88,
+      -34788.85
+     ],
+     [
+      10652.94,
+      -34798.19
+     ],
+     [
+      10652.95,
+      -34807.52
+     ],
+     [
+      10648.26,
+      -34814.53
+     ],
+     [
+      10648.26,
+      -34821.53
+     ],
+     [
+      10640.04,
+      -34822.71
+     ],
+     [
+      10632.99,
+      -34829.71
+     ],
+     [
+      10628.29,
+      -34822.72
+     ],
+     [
+      10618.89,
+      -34818.05
+     ],
+     [
+      10617.71,
+      -34828.56
+     ],
+     [
+      10622.43,
+      -34847.24
+     ],
+     [
+      10629.49,
+      -34856.56
+     ],
+     [
+      10629.49,
+      -34861.24
+     ],
+     [
+      10653.01,
+      -34879.89
+     ],
+     [
+      10653.02,
+      -34889.23
+     ],
+     [
+      10630.69,
+      -34895.08
+     ],
+     [
+      10627.17,
+      -34891.59
+     ],
+     [
+      10629.52,
+      -34889.25
+     ],
+     [
+      10628.34,
+      -34888.09
+     ],
+     [
+      10621.29,
+      -34890.43
+     ],
+     [
+      10618.95,
+      -34888.09
+     ],
+     [
+      10616.59,
+      -34890.43
+     ],
+     [
+      10604.84,
+      -34890.44
+     ],
+     [
+      10595.45,
+      -34888.11
+     ],
+     [
+      10590.74,
+      -34881.11
+     ],
+     [
+      10586.03,
+      -34881.11
+     ],
+     [
+      10577.8,
+      -34868.28
+     ],
+     [
+      10594.23,
+      -34849.59
+     ],
+     [
+      10591.88,
+      -34837.92
+     ],
+     [
+      10585.99,
+      -34832.09
+     ],
+     [
+      10577.78,
+      -34847.27
+     ],
+     [
+      10571.91,
+      -34848.44
+     ],
+     [
+      10570.73,
+      -34840.27
+     ],
+     [
+      10563.67,
+      -34830.95
+     ],
+     [
+      10561.31,
+      -34819.27
+     ],
+     [
+      10553.08,
+      -34813.44
+     ],
+     [
+      10546.04,
+      -34820.45
+     ],
+     [
+      10541.33,
+      -34820.45
+     ],
+     [
+      10531.95,
+      -34832.13
+     ],
+     [
+      10517.85,
+      -34822.81
+     ],
+     [
+      10503.75,
+      -34832.16
+     ],
+     [
+      10496.71,
+      -34832.16
+     ],
+     [
+      10494.35,
+      -34829.83
+     ],
+     [
+      10493.19,
+      -34842.67
+     ],
+     [
+      10488.5,
+      -34847.35
+     ],
+     [
+      10488.5,
+      -34856.68
+     ],
+     [
+      10483.8,
+      -34866.03
+     ],
+     [
+      10483.81,
+      -34870.69
+     ],
+     [
+      10474.43,
+      -34889.38
+     ],
+     [
+      10470.9,
+      -34892.89
+     ],
+     [
+      10459.15,
+      -34892.9
+     ],
+     [
+      10456.81,
+      -34895.23
+     ],
+     [
+      10452.11,
+      -34895.23
+     ],
+     [
+      10448.59,
+      -34898.74
+     ],
+     [
+      10450.94,
+      -34901.07
+     ],
+     [
+      10442.71,
+      -34904.58
+     ],
+     [
+      10436.85,
+      -34910.43
+     ],
+     [
+      10436.85,
+      -34915.09
+     ],
+     [
+      10433.33,
+      -34918.6
+     ],
+     [
+      10426.28,
+      -34918.61
+     ],
+     [
+      10419.23,
+      -34927.95
+     ],
+     [
+      10400.45,
+      -34941.97
+     ],
+     [
+      10395.76,
+      -34941.97
+     ],
+     [
+      10384.01,
+      -34953.66
+     ],
+     [
+      10372.25,
+      -34941.99
+     ],
+     [
+      10362.86,
+      -34939.67
+     ],
+     [
+      10358.15,
+      -34942.01
+     ],
+     [
+      10353.45,
+      -34939.68
+     ],
+     [
+      10348.76,
+      -34944.35
+     ],
+     [
+      10344.06,
+      -34944.35
+     ],
+     [
+      10339.36,
+      -34939.69
+     ],
+     [
+      10332.3,
+      -34939.69
+     ],
+     [
+      10322.9,
+      -34930.36
+     ],
+     [
+      10318.2,
+      -34932.71
+     ],
+     [
+      10313.5,
+      -34932.71
+     ],
+     [
+      10308.79,
+      -34928.04
+     ],
+     [
+      10297.04,
+      -34928.05
+     ],
+     [
+      10291.17,
+      -34922.21
+     ],
+     [
+      10291.16,
+      -34915.22
+     ],
+     [
+      10294.68,
+      -34902.38
+     ]
+    ],
+    [
+     [
+      10661.22,
+      -34888.91
+     ],
+     [
+      10680.24,
+      -34899.3
+     ],
+     [
+      10692.34,
+      -34902.32
+     ],
+     [
+      10701.42,
+      -34900.03
+     ],
+     [
+      10711.49,
+      -34901.11
+     ],
+     [
+      10723.23,
+      -34879.09
+     ],
+     [
+      10731.5,
+      -34881.77
+     ],
+     [
+      10758.36,
+      -34884.86
+     ],
+     [
+      10775.22,
+      -34888.22
+     ],
+     [
+      10791.75,
+      -34897.79
+     ],
+     [
+      10797.64,
+      -34910.62
+     ],
+     [
+      10795.29,
+      -34912.95
+     ],
+     [
+      10804.69,
+      -34919.95
+     ],
+     [
+      10800.0,
+      -34926.96
+     ],
+     [
+      10803.53,
+      -34932.79
+     ],
+     [
+      10810.58,
+      -34932.79
+     ],
+     [
+      10812.92,
+      -34928.11
+     ],
+     [
+      10817.63,
+      -34925.77
+     ],
+     [
+      10823.5,
+      -34929.27
+     ],
+     [
+      10814.12,
+      -34940.96
+     ],
+     [
+      10814.12,
+      -34945.62
+     ],
+     [
+      10811.77,
+      -34947.96
+     ],
+     [
+      10816.47,
+      -34957.3
+     ],
+     [
+      10818.83,
+      -34959.63
+     ],
+     [
+      10818.84,
+      -34968.97
+     ],
+     [
+      10811.79,
+      -34978.31
+     ],
+     [
+      10821.2,
+      -34989.98
+     ],
+     [
+      10814.16,
+      -34992.31
+     ],
+     [
+      10815.34,
+      -35000.48
+     ],
+     [
+      10803.59,
+      -35005.16
+     ],
+     [
+      10798.89,
+      -35000.5
+     ],
+     [
+      10780.09,
+      -35000.51
+     ],
+     [
+      10777.75,
+      -35002.85
+     ],
+     [
+      10770.69,
+      -34995.86
+     ],
+     [
+      10758.94,
+      -34998.2
+     ],
+     [
+      10754.24,
+      -34995.87
+     ],
+     [
+      10744.84,
+      -34988.87
+     ],
+     [
+      10738.95,
+      -34983.04
+     ],
+     [
+      10734.24,
+      -34971.37
+     ],
+     [
+      10730.72,
+      -34967.87
+     ],
+     [
+      10718.96,
+      -34967.88
+     ],
+     [
+      10693.1,
+      -34944.55
+     ],
+     [
+      10676.65,
+      -34944.57
+     ],
+     [
+      10674.3,
+      -34942.24
+     ],
+     [
+      10669.6,
+      -34942.24
+     ],
+     [
+      10667.26,
+      -34944.58
+     ],
+     [
+      10659.02,
+      -34934.08
+     ],
+     [
+      10644.17,
+      -34921.91
+     ],
+     [
+      10648.7,
+      -34897.39
+     ],
+     [
+      10661.22,
+      -34888.91
+     ]
+    ]
+   ],
+   "reflect_always_request": "final-nui-sap",
+   "notes": "1) Apply flat quarry lake water at Ho Ong Thoai (level_m=6.5 m) and southern quarry lakes fronting Thien vien Truc Lam An Giang (level_m=3.5 m, OSM ways 142226193 & 142226196). 2) Add final-nui-sap to REFLECT_ALWAYS in web/src/main.js so the golden statue, bridges and Zen hall reflect in the emerald water.",
+   "implementation": "Applied by Claude 2026-11-26: all three lakes (terrain.js now reads a place lakes list), REFLECT_ALWAYS final-nui-sap. Open: the steep quarry faces at the lake edges render as flat tan walls (lake carve + stretched photo)."
+  },
+  {
+   "id": "final-an-hoa-tu",
+   "place": "final-an-hoa-tu",
+   "applied": true,
+   "masks": [
+    {
+     "kind": "flat-court",
+     "target_height_m": 3.0,
+     "feather_m": 6.0,
+     "polygon_scene_EN": [
+      [
+       19578.55,
+       822.98
+      ],
+      [
+       19666.44,
+       842.34
+      ],
+      [
+       19682.79,
+       768.12
+      ],
+      [
+       19594.89,
+       748.76
+      ]
+     ]
+    }
+   ],
+   "notes": "Optional flat-court terrace at 3.0 m under An Hoa Tu compound; Phu My delta terrain is already nearly level.",
+   "implementation": "Applied by Claude 2026-11-26: the flat court is read by terrain.js from this entry; reviewed live."
+  },
+  {
+   "id": "final-soai-so",
+   "place": "final-soai-so",
+   "applied": true,
+   "lake": {
+    "name": "final-soai-so-lake",
+    "level_m": 19.5,
+    "polygon_scene_EN": [
+     [
+      -19271.45,
+      -19688.26
+     ],
+     [
+      -19228.07,
+      -19649.83
+     ],
+     [
+      -19225.71,
+      -19647.21
+     ],
+     [
+      -19224.25,
+      -19645.16
+     ],
+     [
+      -19222.93,
+      -19642.46
+     ],
+     [
+      -19221.61,
+      -19640.57
+     ],
+     [
+      -19219.92,
+      -19639.03
+     ],
+     [
+      -19095.95,
+      -19540.81
+     ],
+     [
+      -19091.83,
+      -19539.25
+     ],
+     [
+      -19087.42,
+      -19539.75
+     ],
+     [
+      -19084.06,
+      -19541.84
+     ],
+     [
+      -18933.44,
+      -19674.12
+     ],
+     [
+      -18930.35,
+      -19678.49
+     ],
+     [
+      -18929.77,
+      -19682.57
+     ],
+     [
+      -18930.21,
+      -19686.22
+     ],
+     [
+      -18932.12,
+      -19689.13
+     ],
+     [
+      -18960.67,
+      -19709.77
+     ],
+     [
+      -19007.94,
+      -19740.54
+     ],
+     [
+      -19013.23,
+      -19743.91
+     ],
+     [
+      -19019.09,
+      -19747.26
+     ],
+     [
+      -19089.49,
+      -19784.52
+     ],
+     [
+      -19106.52,
+      -19793.5
+     ],
+     [
+      -19108.5,
+      -19795.75
+     ],
+     [
+      -19108.86,
+      -19798.23
+     ],
+     [
+      -19107.83,
+      -19806.76
+     ],
+     [
+      -19107.1,
+      -19808.3
+     ],
+     [
+      -19105.79,
+      -19808.73
+     ],
+     [
+      -19104.09,
+      -19808.59
+     ],
+     [
+      -19096.31,
+      -19807.86
+     ],
+     [
+      -19094.14,
+      -19808.34
+     ],
+     [
+      -19092.65,
+      -19809.87
+     ],
+     [
+      -19092.2,
+      -19811.51
+     ],
+     [
+      -19095.95,
+      -19848.4
+     ],
+     [
+      -19096.82,
+      -19851.61
+     ],
+     [
+      -19099.03,
+      -19853.94
+     ],
+     [
+      -19101.81,
+      -19854.53
+     ],
+     [
+      -19104.76,
+      -19853.65
+     ],
+     [
+      -19107.69,
+      -19851.32
+     ],
+     [
+      -19131.62,
+      -19798.81
+     ],
+     [
+      -19135.72,
+      -19795.32
+     ],
+     [
+      -19140.43,
+      -19794.88
+     ],
+     [
+      -19145.13,
+      -19796.34
+     ],
+     [
+      -19148.5,
+      -19799.99
+     ],
+     [
+      -19186.15,
+      -19865.18
+     ],
+     [
+      -19187.77,
+      -19867.14
+     ],
+     [
+      -19189.68,
+      -19868.68
+     ],
+     [
+      -19192.39,
+      -19869.92
+     ],
+     [
+      -19210.67,
+      -19870.65
+     ],
+     [
+      -19213.09,
+      -19870.79
+     ],
+     [
+      -19215.0,
+      -19870.06
+     ],
+     [
+      -19216.18,
+      -19868.89
+     ],
+     [
+      -19216.76,
+      -19866.86
+     ],
+     [
+      -19216.4,
+      -19847.53
+     ],
+     [
+      -19216.4,
+      -19844.91
+     ],
+     [
+      -19215.88,
+      -19841.48
+     ],
+     [
+      -19206.78,
+      -19815.73
+     ],
+     [
+      -19206.34,
+      -19813.33
+     ],
+     [
+      -19206.78,
+      -19811.21
+     ],
+     [
+      -19208.24,
+      -19809.32
+     ],
+     [
+      -19262.71,
+      -19777.37
+     ],
+     [
+      -19270.56,
+      -19773.44
+     ],
+     [
+      -19273.72,
+      -19772.56
+     ],
+     [
+      -19277.61,
+      -19772.34
+     ],
+     [
+      -19292.22,
+      -19774.68
+     ],
+     [
+      -19295.3,
+      -19775.19
+     ],
+     [
+      -19297.79,
+      -19775.12
+     ],
+     [
+      -19299.7,
+      -19773.8
+     ],
+     [
+      -19300.44,
+      -19771.76
+     ],
+     [
+      -19300.21,
+      -19769.93
+     ],
+     [
+      -19299.26,
+      -19767.6
+     ],
+     [
+      -19299.12,
+      -19765.2
+     ],
+     [
+      -19299.63,
+      -19763.08
+     ],
+     [
+      -19299.85,
+      -19761.04
+     ],
+     [
+      -19299.48,
+      -19759.29
+     ],
+     [
+      -19276.98,
+      -19727.79
+     ],
+     [
+      -19276.91,
+      -19726.69
+     ],
+     [
+      -19277.06,
+      -19725.45
+     ],
+     [
+      -19277.69,
+      -19724.36
+     ],
+     [
+      -19283.85,
+      -19718.01
+     ],
+     [
+      -19284.88,
+      -19715.82
+     ],
+     [
+      -19284.88,
+      -19713.28
+     ],
+     [
+      -19284.14,
+      -19710.65
+     ],
+     [
+      -19274.89,
+      -19692.27
+     ],
+     [
+      -19273.35,
+      -19690.23
+     ],
+     [
+      -19271.45,
+      -19688.26
+     ]
+    ],
+    "jade": 0.55,
+    "notes": "Ho Soai So artificial mountain reservoir (OSM way 170057751, 60,459 m2) on the east flank of Nui Co To."
+   },
+   "water_add": [
+    [
+     [
+      -19271.45,
+      -19688.26
+     ],
+     [
+      -19228.07,
+      -19649.83
+     ],
+     [
+      -19225.71,
+      -19647.21
+     ],
+     [
+      -19224.25,
+      -19645.16
+     ],
+     [
+      -19222.93,
+      -19642.46
+     ],
+     [
+      -19221.61,
+      -19640.57
+     ],
+     [
+      -19219.92,
+      -19639.03
+     ],
+     [
+      -19095.95,
+      -19540.81
+     ],
+     [
+      -19091.83,
+      -19539.25
+     ],
+     [
+      -19087.42,
+      -19539.75
+     ],
+     [
+      -19084.06,
+      -19541.84
+     ],
+     [
+      -18933.44,
+      -19674.12
+     ],
+     [
+      -18930.35,
+      -19678.49
+     ],
+     [
+      -18929.77,
+      -19682.57
+     ],
+     [
+      -18930.21,
+      -19686.22
+     ],
+     [
+      -18932.12,
+      -19689.13
+     ],
+     [
+      -18960.67,
+      -19709.77
+     ],
+     [
+      -19007.94,
+      -19740.54
+     ],
+     [
+      -19013.23,
+      -19743.91
+     ],
+     [
+      -19019.09,
+      -19747.26
+     ],
+     [
+      -19089.49,
+      -19784.52
+     ],
+     [
+      -19106.52,
+      -19793.5
+     ],
+     [
+      -19108.5,
+      -19795.75
+     ],
+     [
+      -19108.86,
+      -19798.23
+     ],
+     [
+      -19107.83,
+      -19806.76
+     ],
+     [
+      -19107.1,
+      -19808.3
+     ],
+     [
+      -19105.79,
+      -19808.73
+     ],
+     [
+      -19104.09,
+      -19808.59
+     ],
+     [
+      -19096.31,
+      -19807.86
+     ],
+     [
+      -19094.14,
+      -19808.34
+     ],
+     [
+      -19092.65,
+      -19809.87
+     ],
+     [
+      -19092.2,
+      -19811.51
+     ],
+     [
+      -19095.95,
+      -19848.4
+     ],
+     [
+      -19096.82,
+      -19851.61
+     ],
+     [
+      -19099.03,
+      -19853.94
+     ],
+     [
+      -19101.81,
+      -19854.53
+     ],
+     [
+      -19104.76,
+      -19853.65
+     ],
+     [
+      -19107.69,
+      -19851.32
+     ],
+     [
+      -19131.62,
+      -19798.81
+     ],
+     [
+      -19135.72,
+      -19795.32
+     ],
+     [
+      -19140.43,
+      -19794.88
+     ],
+     [
+      -19145.13,
+      -19796.34
+     ],
+     [
+      -19148.5,
+      -19799.99
+     ],
+     [
+      -19186.15,
+      -19865.18
+     ],
+     [
+      -19187.77,
+      -19867.14
+     ],
+     [
+      -19189.68,
+      -19868.68
+     ],
+     [
+      -19192.39,
+      -19869.92
+     ],
+     [
+      -19210.67,
+      -19870.65
+     ],
+     [
+      -19213.09,
+      -19870.79
+     ],
+     [
+      -19215.0,
+      -19870.06
+     ],
+     [
+      -19216.18,
+      -19868.89
+     ],
+     [
+      -19216.76,
+      -19866.86
+     ],
+     [
+      -19216.4,
+      -19847.53
+     ],
+     [
+      -19216.4,
+      -19844.91
+     ],
+     [
+      -19215.88,
+      -19841.48
+     ],
+     [
+      -19206.78,
+      -19815.73
+     ],
+     [
+      -19206.34,
+      -19813.33
+     ],
+     [
+      -19206.78,
+      -19811.21
+     ],
+     [
+      -19208.24,
+      -19809.32
+     ],
+     [
+      -19262.71,
+      -19777.37
+     ],
+     [
+      -19270.56,
+      -19773.44
+     ],
+     [
+      -19273.72,
+      -19772.56
+     ],
+     [
+      -19277.61,
+      -19772.34
+     ],
+     [
+      -19292.22,
+      -19774.68
+     ],
+     [
+      -19295.3,
+      -19775.19
+     ],
+     [
+      -19297.79,
+      -19775.12
+     ],
+     [
+      -19299.7,
+      -19773.8
+     ],
+     [
+      -19300.44,
+      -19771.76
+     ],
+     [
+      -19300.21,
+      -19769.93
+     ],
+     [
+      -19299.26,
+      -19767.6
+     ],
+     [
+      -19299.12,
+      -19765.2
+     ],
+     [
+      -19299.63,
+      -19763.08
+     ],
+     [
+      -19299.85,
+      -19761.04
+     ],
+     [
+      -19299.48,
+      -19759.29
+     ],
+     [
+      -19276.98,
+      -19727.79
+     ],
+     [
+      -19276.91,
+      -19726.69
+     ],
+     [
+      -19277.06,
+      -19725.45
+     ],
+     [
+      -19277.69,
+      -19724.36
+     ],
+     [
+      -19283.85,
+      -19718.01
+     ],
+     [
+      -19284.88,
+      -19715.82
+     ],
+     [
+      -19284.88,
+      -19713.28
+     ],
+     [
+      -19284.14,
+      -19710.65
+     ],
+     [
+      -19274.89,
+      -19692.27
+     ],
+     [
+      -19273.35,
+      -19690.23
+     ],
+     [
+      -19271.45,
+      -19688.26
+     ]
+    ]
+   ],
+   "reflect_always_request": "final-soai-so",
+   "notes": "1) Apply flat mountain reservoir water at Ho Soai So (final-soai-so-lake, level_m=19.5 m, OSM way 170057751). 2) Add final-soai-so to REFLECT_ALWAYS in web/src/main.js so the submerged thot not palms, dam wall and Nui Co To flank mirror in the lake.",
+   "implementation": "Applied by Claude 2026-11-26: lake (level 19.5 m, jade 0.55) read by terrain.js; REFLECT_ALWAYS final-soai-so (main.js); reviewed live."
   }
  ]
 }

@@ -21,8 +21,11 @@ const PART = { road: 0, shoulder: 1, slope: 2, rail: 3, pier: 4, walk: 5, kerb: 
 const MEDIAN_H = 0.22;                 // median kerb height above the road
 const KERB = 0.18;                     // town sidewalks stand this much above the street
 // streets that have no paint in reality: no lane lines, zebra crossings, stop lines or traffic lights within r m of
-// [east, north] (Đa Phước's Cham craft street: an unmarked village lane, Codex's round-2 review)
-const QUIET_STREETS = [[-5540, 17115, 150]];
+// [east, north] (Đa Phước's Cham craft street: an unmarked village lane, Codex's round-2 review; Búng Bình Thiên's
+// lakeside lane behind the Cham bank village, OSM way 142290360, Antigravity's round-3 review)
+const QUIET_STREETS = [[-5540, 17115, 150],
+  [-12537, 38244, 191], [-12207, 38232, 188], [-11910, 38215, 177], [-11585, 38227, 224],
+  [-11261, 38326, 156], [-10926, 38488, 293], [-10462, 38695, 265]];
 const quietAt = (x, y) => QUIET_STREETS.some(([qx, qy, r]) => (x - qx) ** 2 + (y - qy) ** 2 < r * r);
 
 /** Embankment height (m) above the fields by class (0 motorway .. 8 path) and flags. */

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { patchTerrainMaterial } from './shaders.js';
 import { MapTable } from './render/maptable.js';
+import { editUniforms, applyEdits } from './terrain-edits.js';
 import { splitShoreSteps } from './shore.js';
 import { REFLECT_ALWAYS } from './render/reflection.js';
 
@@ -92,6 +93,7 @@ export class Terrain {
     this.mapTable = new MapTable({ anisotropy });
     shared.mapTable = this.mapTable.uniforms;
     this.group.add(this.mapTable.mesh);
+    shared.terrainEdits = editUniforms();       // dry excavation pits and bare-rock polygons (terrain-edits.js, setPatches)
     this.bankMaterial = new THREE.MeshStandardMaterial({ color: 0x786b49, roughness: 1, flatShading: true, side: THREE.DoubleSide });
 
     // one material per texture group (same shader program, different textures)
@@ -234,8 +236,13 @@ export class Terrain {
       // (court supports a place hands over as requests, to be checked live: applied the same way, with their own feather)
       for (const m of place.requests || []) if (m.kind === 'flat-court')
         add(m.polygon_scene_EN, { h: m.target_height_m - 0.1, margin: 2, feather: Math.max(m.feather_m || 3, 4) });
+      // round temple pads on hill slopes (Antigravity's temple kit: centre, level, radius), eased into the slope
+      for (const t of place.terraces || []) {
+        const r = t.radius_m || 8, poly = Array.from({ length: 12 }, (_, i) => [t.x + r * Math.cos(i * Math.PI / 6), t.y + r * Math.sin(i * Math.PI / 6)]);
+        add(poly, { h: t.level_m, margin: 0, feather: t.feather_m || 10 });
+      }
       for (const p of [...(place.patches || []), ...(place.requests || [])]) {
-        if (p.kind === 'terrace') add(p.polygon_scene_EN, { h: p.height_m, margin: 0, feather: Math.max(p.blend_outside_m || 1.5, 4) });
+        if (p.kind === 'terrace') add(p.polygon_scene_EN, { h: p.height_m, margin: 0, feather: Math.max(p.blend_outside_m || p.feather_m || 1.5, 4) });
         else if (p.kind === 'linear-ramp') {
           // the flight runs along the pair of sides as long as it; its two ends are the other sides, the lower end low
           const P = p.polygon_scene_EN, len = Math.abs(p.local_end_Y - p.local_start_Y);
@@ -257,8 +264,15 @@ export class Terrain {
       }
       // a natural lake with its own level and no authored banks (Búng Bình Thiên): the mapped outline drawn into the
       // water masks at that level, clear blue-green (mask blue 0.7), while the river outside it stays silty brown
-      else if (place.lake?.polygon_scene_EN && place.lake.level_m != null && !place.pit)
-        lakes.push({ poly: place.lake.polygon_scene_EN, reach: 20, out: 0, jade: 0.7, level: place.lake.level_m });
+      else if (place.lake?.polygon_scene_EN && place.lake.level_m != null && !place.pit) {
+        lakes.push({ poly: place.lake.polygon_scene_EN, reach: 20, out: 0, jade: place.lake.jade ?? 0.7, level: place.lake.level_m });   // (jade: 0 silt .. 1 clear turquoise)
+        // optional natural shore: the land eases down to a low lip over `slope_m` instead of the delta's 1.5 m earth wall
+        const S = place.lake.shore;
+        if (S?.lip_m != null) add(place.lake.polygon_scene_EN, { h: place.lake.level_m + S.lip_m, margin: 0, feather: S.slope_m || 12, lake: true });
+      }
+      // more natural lakes of one place, each with its own level (Núi Sập: Hồ Ông Thoại and the Trúc Lâm quarry lakes)
+      for (const L of place.lakes || []) if (L.polygon_scene_EN && L.level_m != null && L.name !== place.lake?.name)
+        lakes.push({ poly: L.polygon_scene_EN, reach: 20, out: 0, jade: L.jade ?? 0.7, level: L.level_m });
       // a quarry lake (Hồ Tà Pạ): water up to the pit outline, the ground just outside at the rim heights (the 30 m DEM
       // smooths the pit away), feathered back to the DEM. The shore split then makes a vertical cliff at the outline,
       // just behind the authored rock walls (the mask is drawn 1 m outside); jade water (mask blue channel)
@@ -270,6 +284,9 @@ export class Terrain {
       }
       // a small pond with its own level (Chùa Xvay Ton): map water drawn to its outline at that level, so it gets the
       // water shader (reflections, ripples, rain) instead of a flat placeholder mesh
+      // open water the 20 m mask misses (raft roofs read as land): drawn into the masks, never taken away
+      for (const W of place.water_add || []) lakes.push({ poly: W.polygon_scene_EN || W,   // (bare polygons or { polygon_scene_EN })
+       reach: 12, out: 0, jade: 0, add: true });
       if (place.pond_water?.polygon_scene_EN) {
         const W = place.pond_water;
         lakes.push({ poly: W.polygon_scene_EN, reach: 12, out: 0, jade: 0.4, level: W.level_m });   // (olive temple pond, not silt)
@@ -279,6 +296,17 @@ export class Terrain {
       }
     }
     this.patches = list;
+    // sharp edits the 20 m mesh can't make: dry archaeological pits (cut out, own earth pit) and bare-rock polygons
+    const pits = [], rocks = [];
+    for (const place of data.places) {
+      for (const p of [...(place.patches || []), ...(place.requests || [])]) {
+        if (p.kind === 'pit' && p.dry && p.polygon_scene_EN?.length === 4) pits.push({ poly: p.polygon_scene_EN, floor: p.floor_height_m });
+        if (p.kind === 'bare-rock' && p.polygon_scene_EN) rocks.push(p.polygon_scene_EN);
+      }
+      for (const r of place.bare_rock_polygons_scene_EN || []) if (r.polygon_scene_EN) rocks.push(r.polygon_scene_EN);
+    }
+    const pitMesh = applyEdits(this.shared.terrainEdits, pits, rocks, (x, y) => this.heightAt(x, y), this.ex);
+    if (pitMesh) this.group.add(pitMesh);
     // the mapped lake outline replaces the 20 m water mask's (up to ~30 m off) within 30 m of it: in the CPU surface
     // grid (mesh, houses, trees) and the water textures (shading; 10 m detail ones as they load)
     for (const L of lakes) {
@@ -307,7 +335,9 @@ export class Terrain {
         for (let c = Math.max(0, Math.floor((x0 - S.left) / S.res)); c <= Math.min(gw - 1, Math.ceil((x1 - S.left) / S.res)); c++) {
           const d = polyDist(L.poly, S.left + (c + 0.5) * S.res, S.top - (r + 0.5) * S.res) - L.out;
           if (d > L.reach) continue;
-          S.groups[Math.floor(r / n)][Math.floor(c / n)][((r % n) * n + c % n) * 3] = Math.round(Math.min(Math.max(0.5 - d / S.res, 0), 1) * 255);
+          const cell = S.groups[Math.floor(r / n)][Math.floor(c / n)], ci = ((r % n) * n + c % n) * 3;
+          const v = Math.round(Math.min(Math.max(0.5 - d / S.res, 0), 1) * 255);
+          cell[ci] = L.add ? Math.max(cell[ci], v) : v;
         }
       }
     }
@@ -339,7 +369,7 @@ export class Terrain {
         const d = polyDist(L.poly, -this.W / 2 + (j + 0.5) * res, this.H / 2 - (i + 0.5) * res) - L.out;
         if (d > L.reach) continue;
         const k = Math.min(Math.max(0.5 - d / pm, 0), 1), o = (r * w + c) * 4;
-        data.data[o] = Math.round(k * 255);
+        data.data[o] = L.add ? Math.max(data.data[o], Math.round(k * 255)) : Math.round(k * 255);
         if (L.jade) data.data[o + 2] = Math.round(Math.min(Math.max(0.5 - (d - 3) / pm, 0), 1) * 255 * L.jade);
       }
     }

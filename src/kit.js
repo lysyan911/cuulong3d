@@ -146,7 +146,8 @@ const FRAG_TINT = /* glsl */`
     if (cell.y < 0.5 && cell.x < 4.5) {
       vec3 m = cell.x < 0.5 ? kitLin(vec3(214, 212, 187)) : cell.x < 1.5 ? kitLin(vec3(184, 188, 182))
              : cell.x < 2.5 ? kitLin(vec3(136, 175, 187)) : cell.x < 3.5 ? kitLin(vec3(158, 190, 167)) : kitLin(vec3(213, 198, 144));
-      diffuseColor.rgb *= clamp(wallC / m, vec3(0.25), vec3(2.5));
+      // (the plaster cells' stains, tinted up to 2.5x, read as camouflage blotches on big walls: keep 45 % of them)
+      diffuseColor.rgb = mix(m, diffuseColor.rgb, 0.45) * clamp(wallC / m, vec3(0.25), vec3(2.5));
     } else if ((cell.y > 0.5 && cell.y < 1.5 && cell.x < 1.5) || (cell.y > 2.5 && cell.x > 3.5 && cell.x < 4.5)) {
       vec3 m = cell.y > 2.5 ? kitLin(vec3(64, 111, 103)) : cell.x < 0.5 ? kitLin(vec3(153, 167, 166)) : kitLin(vec3(56, 112, 144));
       diffuseColor.rgb *= clamp(roofC / m, vec3(0.25), vec3(3.0));

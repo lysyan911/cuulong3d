@@ -165,7 +165,8 @@ export class TraSuLayer {
     this.built=true;
   }
   buildBoardwalk() {
-    const deck=[],poles=[],path=this.map.data.boardwalk,y=this.map.level+1.3;
+    const deck=[],poles=[],path=this.map.data.boardwalk||[],y=this.map.level+1.3;
+    if(path.length<2)return;   // (the real boardwalks are the final-tra-su models)
     for(let k=1;k<path.length;k++) {
       const a=path[k-1],b=path[k],len=Math.hypot(b[0]-a[0],b[1]-a[1]),angle=Math.atan2(b[0]-a[0],b[1]-a[1]),n=Math.ceil(len/.38);
       for(let i=0;i<n;i++){

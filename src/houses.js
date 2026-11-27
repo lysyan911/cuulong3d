@@ -311,7 +311,7 @@ vec3 photoDetail(sampler2D image, vec2 uv, vec3 average) {
 // gentler version for large plain surfaces (painted walls): the stains of the photo would read as camouflage
 vec3 photoDetailSoft(sampler2D image, vec2 uv, vec3 average) {
   vec3 r = clamp(texture2D(image, uv).rgb / average, vec3(.6), vec3(1.5));
-  return mix(vec3(1.), mix(vec3(dot(r, vec3(.333))), r, .3), vPhotoFade * .28);
+  return mix(vec3(1.), mix(vec3(dot(r, vec3(.333))), r, .3), vPhotoFade * .16);   // (was .28: still camouflage on big walls)
 }
 #endif
 
@@ -378,7 +378,7 @@ const FRAG_COLOR = /* glsl */`
     vec2 photoUV = r / 2.0 + seed * vec2(17.13, 31.7);
     if (k < .5) { col *= photoDetail(uPhotoTin, photoUV, vec3(.411,.459,.436)); hRough=.75; }
     else if (k < 1.5 || k > 3.5) col *= photoDetail(uPhotoTiles, photoUV, vec3(.114,.034,.010));
-    else if (k < 2.5) col *= photoDetail(uPhotoPlaster, photoUV, vec3(.186,.158,.112));
+    else if (k < 2.5) col *= photoDetailSoft(uPhotoPlaster, photoUV * 1.5, vec3(.186,.158,.112));   // flat concrete roofs: soft too
     else col *= photoDetail(uPhotoWood, photoUV, vec3(.166,.148,.036));
 #else
     if (k < 0.5) {                                          // corrugated tin + rust
@@ -439,7 +439,7 @@ const FRAG_COLOR = /* glsl */`
 #ifdef NEAR
     vec2 wallUV = vec2(al, hh) / 2.0 + seed * vec2(17.13,31.7);
     col *= wood ? photoDetail(uPhotoWood, wallUV, vec3(.166,.148,.036))
-                : photoDetailSoft(uPhotoPlaster, wallUV * 0.5, vec3(.186,.158,.112));
+                : photoDetailSoft(uPhotoPlaster, wallUV, vec3(.186,.158,.112));
 #endif
     bool party = isTube && (face == 2 || face == 1);         // tube houses: bare concrete side walls
     if (party) col = mix(col, sRGB(vec3(0.6, 0.58, 0.55)), 0.7) * (0.85 + 0.2 * hNoise(vec2(al, hh) * 0.4));
@@ -578,6 +578,10 @@ export class HouseLayer extends GroupLayer {
 
   async loadCell(gx, gy, url) {
     const buf = await fetch(url).then((r) => r.arrayBuffer());
+    // houses whose centre is on a road carriageway (scripts/road_house_hides.py): Overture / OSM misalignments
+    const roadHide = (await (this.roadHides ||= fetch('data/road-house-hides.json').then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({})))).groups?.[`${gx}_${gy}`];
+    const onRoad = new Set((roadHide || []).map(([a, b]) => a * 65536 + b));
     const n = new DataView(buf).getInt32(0, true);
     const NT = this.nTiles, NS = this.nStyles;
     const table = new Uint32Array(buf, 4, NT * NT * NS);
@@ -594,7 +598,8 @@ export class HouseLayer extends GroupLayer {
       const xx = cx + x[i] / 2, yy = cy + y[i] / 2;
       const theta = (ang[i] / 256) * Math.PI * 2;
       const flooded = this.terrain?.wetland && this.terrain.wetland.floodAt(xx, yy) > .65;
-      const allowed = !flooded && (!this.terrain?.surface || this.terrain.surface.allowsHouse(xx, yy, w[i] / 4, d[i] / 2, theta, style[i]));
+      const allowed = !flooded && !onRoad.has(x[i] * 65536 + y[i]) &&
+        (!this.terrain?.surface || this.terrain.surface.allowsHouse(xx, yy, w[i] / 4, d[i] / 2, theta, style[i]));
       const gy_ = (this.terrain ? this.terrain.heightAt(xx, yy) * ex : (g[i] / 10) * ex) - 0.3;
       if (!allowed) this.rejectedWater++;
       iA.set([cx + x[i] / 2, gy_, -(cy + y[i] / 2), (ang[i] / 256) * Math.PI * 2], i * 4);

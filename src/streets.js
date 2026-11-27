@@ -190,6 +190,15 @@ export class StreetFurniture {
     this.material = material();
     this.mats = { [SHOW_R]: this.material, [CAR_R]: material(CAR_R), [RIDER_R]: material(RIDER_R) };
     this.wireMat = new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, opacity: 0.85 });
+    // cables are 1 px lines: past ~100 m a town's bundles merged into thick black ribbons across the view, so they fade
+    // out between 45 and 180 m (a real cable that far is thinner than a pixel and reads as a faint line, if at all)
+    this.wireMat.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWireDist;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvWireDist = -mvPosition.z;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWireDist;')
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a *= 1.0 - smoothstep(45.0, 180.0, vWireDist);');
+    };
+    this.wireMat.customProgramCacheKey = () => 'wire-fade-v1';
     this.group = new THREE.Group();
     this.group.name = 'streets';
   }

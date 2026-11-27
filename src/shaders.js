@@ -17,6 +17,7 @@ import { FIELD } from './surface.js';
 import { skyUniforms, patchCloudShadow, SKY_GLSL } from './render/atmosphere.js';
 import { GROUND } from './render/ground.js';
 import { MAP_GLSL } from './render/maptable.js';
+import { EDITS_GLSL } from './terrain-edits.js';
 const NO_CROP = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
 NO_CROP.needsUpdate = true;
 
@@ -34,6 +35,18 @@ uniform float uTexelM;   // map texel size in metres
 uniform float uDetail;   // strength of the procedural ground detail
 uniform float uTime;
 uniform float uExag;
+
+// clouds left in the streamed 2.4 m photo mosaic (the Sentinel-2 filter below can't run on photos: roofs and roads
+// read as cloud): mapped quads, scene (east, north), with a 60 m soft edge. Núi Sam north-west foot (2024 mosaic).
+float photoCloudQ(vec2 p) {
+  vec2 q[4] = vec2[4](vec2(-11758.0, 11823.0), vec2(-11000.0, 12600.0), vec2(-10480.0, 12160.0), vec2(-11317.0, 11386.0));
+  float d = 1e9;
+  for (int i = 0; i < 4; i++) {
+    vec2 a = q[i], e = q[(i + 1) % 4] - a;
+    d = min(d, (e.x * (p.y - a.y) - e.y * (p.x - a.x)) / length(e));   // (clockwise quad: inside is negative)
+  }
+  return smoothstep(-40.0, 60.0, -d);                 // (reaches 40 m past the quad: the cloud's thin fringe)
+}
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -135,7 +148,8 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
   };
   material.userData.terrainUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, GROUND, { uTime: shared.uTime, uExag: shared.uExag }, shared.mapTable || {});
+    Object.assign(shader.uniforms, uniforms, GROUND, { uTime: shared.uTime, uExag: shared.uExag }, shared.mapTable || {},
+                  shared.terrainEdits || {});
     const img = material.map && material.map.image;
     if (img && img.width) uniforms.uTexel.value.set(1 / img.width, 1 / img.height);
 
@@ -147,10 +161,11 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
         '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
 
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + GLSL_COMMON + MAP_GLSL)
+      .replace('#include <common>', '#include <common>\n' + GLSL_COMMON + MAP_GLSL + EDITS_GLSL)
       .replace('#include <map_fragment>', /* glsl */ `
         #include <map_fragment>
         vec2 P = vec2(vWPos.x, -vWPos.z);                 // map coords (east, north)
+        if (uPitN > 0 && inDryPit(P)) discard;            // (dry excavations: their own pit mesh, terrain-edits.js)
         float camDist = length(vWPos - cameraPosition);
         float px = max(length(fwidth(P)), 1e-3);          // metres per screen pixel here
         vec3 msk = texture2D(uMask, vGroupUv * uMaskXf.xy + uMaskXf.zw).rgb;
@@ -179,6 +194,18 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
               cloudK = smoothstep(0.2, 0.34, l0) * smoothstep(-0.03, 0.0, c0.g - c0.r) * (1.0 - smoothstep(0.3, 0.45, chroma))
                      * smoothstep(1.4, 2.2, l0 / max(lL, 1e-3)) * (1.0 - 0.5 * townC);
               cloudUnder = mix(lo * min(1.0, 0.09 / max(lL, 1e-3)), vec3(0.06, 0.09, 0.035), 0.4);   // the land around
+              diffuseColor.rgb = mix(c0, cloudUnder, cloudK);
+            }
+          }
+          if (waterF < 0.5 && uTexelM <= 7.0) {
+            float q = photoCloudQ(P);
+            if (q > 0.0) {                                  // a mapped photo cloud: its white takes the land's colour
+              vec3 c0 = diffuseColor.rgb;
+              float l0 = dot(c0, vec3(0.2126, 0.7152, 0.0722));
+              float chroma = (max(c0.r, max(c0.g, c0.b)) - min(c0.r, min(c0.g, c0.b))) / max(max(c0.r, max(c0.g, c0.b)), 1e-3);
+              cloudK = q * smoothstep(0.11, 0.26, l0) * (1.0 - smoothstep(0.2, 0.42, chroma))
+                     * smoothstep(-0.03, 0.0, c0.g - c0.r);   // (thin wisps too; warm sand and bare ground stay)
+              cloudUnder = vec3(0.05, 0.075, 0.028);     // (the canopy green of the village gardens around)
               diffuseColor.rgb = mix(c0, cloudUnder, cloudK);
             }
           }
@@ -243,6 +270,7 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
           vec3 forest = base * mix(1.0, mix(0.42, 1.28, crown), crownK) * (0.86 + 0.28 * grove);
           // bare granite where the imagery is bright and not green (Núi Dài, Núi Tô, summit rocks)
           float rockF = (1.0 - green) * smoothstep(0.09, 0.2, bright) * (0.6 + 0.4 * steepF) * (1.0 - builtK);
+          if (uRockN > 0) rockF = max(rockF, bareRock(P));  // mapped bare granite (terrain-edits.js)
           vec3 granCol = mix(base, vec3(0.30, 0.285, 0.255), 0.45) * mix(0.55, 1.15, rock);
           vec3 hillCol = mix(forest, granCol, rockF);
           diffuseColor.rgb = mix(diffuseColor.rgb, hillCol, hillF * (0.6 + 0.4 * steepF) * (1.0 - builtK * (1.0 - steepF)));
@@ -590,5 +618,5 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
     shader.fragmentShader = shader.fragmentShader.replace('float cloudShade = cloudShadow(cloudWP);',
       'float cloudShade = mix(cloudShadow(cloudWP), 1.0, mapOut * 0.85);');
   };
-  material.customProgramCacheKey = () => 'cuulong-terrain-rice-v35';
+  material.customProgramCacheKey = () => 'cuulong-terrain-rice-v40';
 }

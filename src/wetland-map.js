@@ -47,6 +47,7 @@ export class WetlandMap {
       return false;
     };
     const boardwalk=[{points:this.data.boardwalk,width:2.2}];
+    const clear=this.data.clearings||[];
     // Random parent groves, offspring at radial offsets, and variable spacing. No tree lattice.
     for(let z=Math.floor(t/step)-1;z*step<b+step;z++)for(let x=Math.floor(l/step)-1;x*step<r+step;x++) {
       const cx=(x+hash(x,z,31))*step,cz=(z+hash(x,z,32))*step;
@@ -58,6 +59,7 @@ export class WetlandMap {
         if(this.sampleLocal(px,pz)<.98 || this.sampleLocal(px,pz,1)<.34)continue;
         const path=nearestPath(px,pz,this.data.channels),edge=path.distance-path.width*.5;
         if(edge<1.8 || nearestPath(px,pz,boardwalk).distance<2.2)continue;
+        if(clear.some(c=>Math.hypot(px-c[0],pz-c[1])<c[2]))continue;   // (visitor buildings and decks)
         const riparian=edge<24;
         if(!riparian && hash(x,z,42+k*7)>.76)continue;
         const young=hash(x,z,43+k*7)<.25,gap=young?2.35:3.5;

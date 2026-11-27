@@ -111,9 +111,17 @@ export class Overlays {
 
   setLanguage(lang) { this.lang = lang; this.renderSiteLabels(); }
 
-  update(camera, underCanopy = false) {
+  update(camera, underCanopy = false, aboveGround = Infinity) {
     for (const name of ['sites', 'route', 'rings']) for (const item of this.layers[name].children) item.visible = !underCanopy;
-    for (const it of this.labelItems) it.o.visible = !underCanopy && camera.position.distanceTo(it.o.position) < it.range;
+    // the province / district border is a map aid from the air; near the ground it showed as a magenta line on the horizon
+    for (const item of this.layers.boundaries.children) item.visible = aboveGround > 3000;   // (1.2 km still drew it across the Búng aerial)
+    // close to the ground the far labels (towns and peaks tens of km away) would crowd the horizon through the trees
+    // and houses: the reach shrinks with the camera's height (about 3 km at eye level, the full range from ~1.5 km up)
+    const reach = 2500 + aboveGround * 60;
+    for (const it of this.labelItems) {
+      const d = camera.position.distanceTo(it.o.position);
+      it.o.visible = !underCanopy && d < it.range && d < reach;
+    }
   }
 }
 
