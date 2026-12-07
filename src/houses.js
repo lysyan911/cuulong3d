@@ -16,7 +16,7 @@
 //   + offset in metres + flags (roof rise R, stilt lift L, hip inset) — so one model fits every footprint.
 import * as THREE from 'three';
 import { compileTreeExclusions, treeExcluded } from './tree-exclusions.js';
-import { warm } from './render/warmup.js';
+import { warm, applyShadowFlags } from './render/warmup.js';
 import { GroupLayer, groupCentre } from './world.js';
 import { photoTexture } from './photo-textures.js';
 import { signAtlas } from './signs.js';
@@ -39,7 +39,7 @@ const KIT_PARTS = {
   flag: [[KIT.flag], (s) => fract(s * 4.1) < 0.28],
 };
 const KIT_R = 200;
-const KIT_SUB = 3;                   // building-kit near models: 160 m sub-blocks                   // m beyond a block's edge
+const KIT_SUB = 4;                   // building-kit near models: 120 m sub-blocks for tight frustum/occlusion/shadow culling
 
 // ---------------------------------------------------------------- parametric geometry builder
 // vertex spec: [ux, uy, uz, ox, oy, oz, r, l, hz]
@@ -249,6 +249,7 @@ attribute vec4 iC;      // style, roof kind, seed 0..255, hidden (1: a detailed 
 attribute vec3 iRoof;
 attribute vec3 iWall;
 uniform float uNearR;
+uniform float uKitNear;
 uniform vec3 uViewPos;     // the viewer's camera (also in the sun's shadow pass)
 uniform float uBex;
 varying float vFace;
@@ -276,7 +277,7 @@ const VERT_BODY = /* glsl */`
                  position.z * D + aOff.z + aK.z * isHip * min(W, D));
   float dist = distance(uViewPos, iA.xyz);
 #ifdef FAR
-  bool hide = dist <= uNearR;
+  bool hide = (iC.w > 3.5 && uKitNear >= 0.0) ? (dist <= uKitNear) : (dist <= uNearR);
 #else
   bool hide = dist > uNearR;
 #endif
@@ -525,7 +526,10 @@ function houseMaterial(lod, uniforms) {
     ['uPhotoTin','corrugated_iron'], ['uPhotoTiles','clay_roof_tiles'],
     ['uPhotoPlaster','worn_plaster_wall'], ['uPhotoWood','wooden_rough_planks'],
   ].map(([key,id]) => [key,{value:photoTexture(`models/${id}-color.webp`,{repeat:true})}])) : {};
-  if (lod === 'NEAR') photos.uSigns = { value: signAtlas() };
+  if (lod === 'NEAR') {
+    photos.uSigns = { value: signAtlas() };
+    mat.userData.nearTextures = Object.values(photos).map((u) => u.value);
+  }
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, photos);
     sh.vertexShader = sh.vertexShader
@@ -570,14 +574,20 @@ export class HouseLayer extends GroupLayer {
     this.tileM = this.span / this.nTiles;
     this.models = houseModels();
     this.buildingKit = null;     // kit.js, once loaded
-    this.uniforms = { uNearR: { value: nearR }, uBex: { value: meta.building_exag }, uViewPos: GLOBALS.uViewPos };
+    this.uniforms = { uNearR: { value: nearR }, uKitNear: { value: -1 }, uBex: { value: meta.building_exag }, uViewPos: GLOBALS.uViewPos };
     this.matFar = houseMaterial('FAR', this.uniforms);
     this.matNear = houseMaterial('NEAR', this.uniforms);
+    this.nearTextures = this.matNear.userData.nearTextures || [];
     this.tiles = [];            // { cx, cz, yMin, yMax, ranges: [[style, start, count]], data, meshes, used }
     this.built = 0;
     this.frame = 0;
     this.maxBuilt = nearR <= 900 ? 6 : 12;
     this.lastCam = new THREE.Vector3(Infinity, Infinity, Infinity);
+    this.lastDir = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this.frustum = new THREE.Frustum();
+    this.vp = new THREE.Matrix4();
+    this.builtSubs = new Set();        // active lazily-merged 120 m kit sub-blocks (LRU capped at 48)
     this.warmingCount = 0;
     this.group.matrixAutoUpdate = false;
   }
@@ -649,6 +659,7 @@ export class HouseLayer extends GroupLayer {
       T.far.raycast = () => {};
       T.far.userData.occBox = this.box(T.cx, T.cz, this.tileM / 2, T);        // occlusion culling (render/occlusion.js)
       T.far.userData.noShadow = true;            // far houses are hidden where shadows are drawn
+      T.far.userData.reflectInWater = true;      // water mirrors far houses in 1 draw call per tile
       this.group.add(T.far);
       this.tiles.push(T);
     }
@@ -718,7 +729,7 @@ export class HouseLayer extends GroupLayer {
     const pick = (a, k) => { const out = new a.constructor(list.length * k); list.forEach((i, j) => out.set(a.subarray(i * k, i * k + k), j * k)); return out; };
     geo.setAttribute('iA', new THREE.InstancedBufferAttribute(pick(data.iA, 4), 4));
     const iB = pick(data.iB, 3);
-    if (kitSel) list.forEach((i, j) => { const sel = kitSel.get(i); iB[j * 3] = sel[1]; iB[j * 3 + 1] = sel[2]; });  // kit size
+    if (kitSel) list.forEach((i, j) => { const sel = kitSel.get(i); iB[j * 3] = sel[1]; iB[j * 3 + 1] = sel[2]; if (sel[3] !== undefined) iB[j * 3 + 2] = sel[3]; });  // kit size
     geo.setAttribute('iB', new THREE.InstancedBufferAttribute(iB, 3));
     geo.setAttribute('iC', new THREE.InstancedBufferAttribute(pick(data.iC, 4), 4));
     geo.setAttribute('iRoof', new THREE.InstancedBufferAttribute(pick(data.roof, 3), 3, true));
@@ -744,34 +755,66 @@ export class HouseLayer extends GroupLayer {
   /** The building kit has loaded: rebuild the detailed tiles with it. */
   setBuildingKit(kit) {
     this.buildingKit = kit;
+    this.uniforms.uKitNear.value = kit.kitNearTarget;
     this.lastCam.set(Infinity, Infinity, Infinity);
     for (const T of this.tiles) if (T.meshes) this.disposeTile(T);
   }
 
   buildTile(T) { const g = this.buildTileSteps(T); while (!g.next().done); }
 
-  // the detailed meshes of a tile, block by block (update() runs this a few ms per frame; the far copies show meanwhile)
+  // the detailed meshes of a tile, block by block (update() runs this a few ms per frame; T.far handles all far houses in 1 draw)
   *buildTileSteps(T) {
     if (this.buildingKit?.ready && !T.kitSel) this.assignKit(T);
     const grp = new THREE.Group();
     grp.matrixAutoUpdate = false;
-    const cw = this.tileM / CELLS;
+    const kitGroup = new THREE.Group();
+    kitGroup.matrixAutoUpdate = false;
+    grp.add(kitGroup);
+    T.kitGroup = kitGroup;
+    T.kitSubs = [];
+    T.houseSub = new Map();            // house index i -> sub-block record (for fast O(1) setHidden)
+    const cw = this.tileM / CELLS, sw = cw / KIT_SUB;
     for (const c of T.cells) {
       yield;
-      const cg = new THREE.Group();
+      const cg = new THREE.Group(), D = T.data;
       cg.matrixAutoUpdate = false;
-      cg.userData.sphere = c.sphere;
-      cg.userData.occBox = this.box(c.sphere.center.x, c.sphere.center.z, cw / 2, T);
+      // Actual tight bounding box of houses in this 480 m block
+      let bx0 = Infinity, by0 = Infinity, bz0 = Infinity, bx1 = -Infinity, by1 = -Infinity, bz1 = -Infinity;
+      for (let i = c.start; i < c.start + c.count; i++) {
+        if (D.iC[i * 4 + 3] === 3) continue;
+        const x = D.iA[i * 4], gy = D.iA[i * 4 + 1], z = D.iA[i * 4 + 2];
+        const sel = T.kitSel?.get(i);
+        const w = sel ? sel[1] : D.iB[i * 3], d = sel ? sel[2] : D.iB[i * 3 + 1];
+        const h = sel?.[3] ?? D.iB[i * 3 + 2];
+        const rad = (w + d) * 0.52 + 1.5;
+        if (x - rad < bx0) bx0 = x - rad; if (x + rad > bx1) bx1 = x + rad;
+        if (gy < by0) by0 = gy; if (gy + h + 6 > by1) by1 = gy + h + 6;
+        if (z - rad < bz0) bz0 = z - rad; if (z + rad > bz1) bz1 = z + rad;
+      }
+      const tightBox = bx0 < Infinity
+        ? new THREE.Box3(new THREE.Vector3(bx0, by0 - 1, bz0), new THREE.Vector3(bx1, by1, bz1))
+        : this.box(c.sphere.center.x, c.sphere.center.z, cw / 2, T);
+      const tightSphere = tightBox.getBoundingSphere(new THREE.Sphere());
+      cg.userData.sphere = tightSphere;
+      cg.userData.maxY = tightBox.max.y;
+      // Only create generated-near meshes for the ~0.4% houses NOT replaced by the building kit
+      const genNear = [];
       for (const [s, start, count] of c.parts) {
-        const { geometry } = this.instanced(this.models.near[s], T.data, start, count);
-        geometry.boundingSphere = c.sphere;
+        const list = [];
+        for (let i = start; i < start + count; i++) if (D.iC[i * 4 + 3] === 0) list.push(i);
+        if (!list.length) continue;
+        const geometry = this.gathered(this.models.near[s], D, list);
+        geometry.boundingSphere = tightSphere;
         const m = new THREE.Mesh(geometry, this.matNear);
         m.matrixAutoUpdate = false;
         m.raycast = () => {};
+        m.userData.dynamicShadow = true;
         cg.add(m);
+        genNear.push(m);
       }
-      // roof kit for the flat roofs of the block (tube houses, blocks), shown closer in
-      const kit = new THREE.Group(), D = T.data;
+      if (genNear.length) cg.userData.genNear = genNear;
+      // roof kit for the flat roofs of the block (tube houses, blocks), shown closer in (noShadow: tiny rooftop parts)
+      const kit = new THREE.Group();
       kit.matrixAutoUpdate = false;
       const flat = c.parts.filter(([s]) => s === STYLE.tube || s === STYLE.block).flatMap(([, start, count]) =>
         Array.from({ length: count }, (_, j) => start + j)).filter((i) => D.iB[i * 3 + 1] >= 6 && D.iC[i * 4 + 3] !== 4);
@@ -780,10 +823,11 @@ export class HouseLayer extends GroupLayer {
         const list = flat.filter((i) => test(D.iC[i * 4 + 2] / 255, D.iB[i * 3], D.iB[i * 3 + 1]));
         if (!list.length) continue;
         const geometry = this.gathered(geo, D, list);
-        geometry.boundingSphere = c.sphere;
+        geometry.boundingSphere = tightSphere;
         const m = new THREE.Mesh(geometry, this.matNear);
         m.matrixAutoUpdate = false;
         m.raycast = () => {};
+        m.userData.noShadow = true;
         kit.add(m);
       }
       // flags: generated tube houses and kit shophouses (in the kit's size)
@@ -793,65 +837,46 @@ export class HouseLayer extends GroupLayer {
       for (const [list, sel] of [[tubes.filter((i) => D.iC[i * 4 + 3] !== 4), null], [tubes.filter((i) => D.iC[i * 4 + 3] === 4 && isShop(i)), T.kitSel]]) {
         if (!list.length) continue;
         const geometry = this.gathered(this.models.kit.flag.geo, D, list, sel);
-        geometry.boundingSphere = c.sphere;
+        geometry.boundingSphere = tightSphere;
         const m = new THREE.Mesh(geometry, this.matNear);
         m.matrixAutoUpdate = false;
         m.raycast = () => {};
+        m.userData.noShadow = true;
         kit.add(m);
       }
       if (kit.children.length) { cg.add(kit); cg.userData.kit = kit; }
-      // building kit models: far ones with the block, near ones per KIT_SUB x KIT_SUB sub-block (they are heavier)
+      if (cg.children.length) grp.add(cg);
+
+      // Lightweight index of 120 m kit sub-blocks (merged GPU meshes are lazily built only within uKitNear!)
       if (T.kitSel) {
-        const cw = this.tileM / CELLS, sw = cw / KIT_SUB, x0 = c.sphere.center.x - cw / 2, z0 = c.sphere.center.z - cw / 2;
-        const subs = new Map();                            // sub-block -> model -> houses
+        const x0 = c.sphere.center.x - cw / 2, z0 = c.sphere.center.z - cw / 2;
+        const subs = new Map();
         for (let i = c.start; i < c.start + c.count; i++) {
-          const sel = T.kitSel.get(i);
-          if (!sel) continue;
+          if (!T.kitSel.has(i)) continue;
           const sx = Math.min(KIT_SUB - 1, Math.max(0, Math.floor((D.iA[i * 4] - x0) / sw)));
           const sz = Math.min(KIT_SUB - 1, Math.max(0, Math.floor((D.iA[i * 4 + 2] - z0) / sw)));
           const key = sz * KIT_SUB + sx;
-          if (!subs.has(key)) subs.set(key, new Map());
-          const byModel = subs.get(key);
-          if (!byModel.has(sel[0])) byModel.set(sel[0], []);
-          byModel.get(sel[0]).push(i);
+          let list = subs.get(key);
+          if (!list) { list = []; subs.set(key, list); }
+          list.push(i);
         }
-        const K = this.buildingKit, mesh = (geometry, mat, parent, sphere) => {
-          geometry.boundingSphere = sphere;
-          const m = new THREE.Mesh(geometry, mat);
-          m.matrixAutoUpdate = false;
-          m.raycast = () => {};
-          parent.add(m);
-        };
-        const farLists = new Map();
-        cg.userData.kitNear = [];
-        for (const [key, byModel] of subs) {
-          const sg = new THREE.Group();
-          sg.matrixAutoUpdate = false;
-          sg.userData.sphere = new THREE.Sphere(new THREE.Vector3(x0 + (key % KIT_SUB + 0.5) * sw, c.sphere.center.y,
-                                                                  z0 + (Math.floor(key / KIT_SUB) + 0.5) * sw), sw * 0.75 + 40);
-          sg.userData.occBox = this.box(sg.userData.sphere.center.x, sg.userData.sphere.center.z, sw / 2, T);
-          for (const [k, list] of byModel) {
-            mesh(this.gathered(K.models[k - 1].near, D, list, T.kitSel), K.matNear, sg, sg.userData.sphere);
-            sg.children[sg.children.length - 1].userData.noReflect = true;           // the water mirrors the light versions
-            if (!farLists.has(k)) farLists.set(k, []);
-            farLists.get(k).push(...list);
+        for (const houses of subs.values()) {
+          let sx0 = Infinity, sy0 = Infinity, sz0 = Infinity, sx1 = -Infinity, sy1 = -Infinity, sz1 = -Infinity;
+          for (let hi = 0; hi < houses.length; hi++) {
+            const i = houses[hi], x = D.iA[i * 4], gy = D.iA[i * 4 + 1], z = D.iA[i * 4 + 2], sel = T.kitSel.get(i);
+            const rad = (sel[1] + sel[2]) * 0.52 + 1.2, h = (sel[3] ?? D.iB[i * 3 + 2]) + 5.0;
+            if (x - rad < sx0) sx0 = x - rad; if (x + rad > sx1) sx1 = x + rad;
+            if (gy < sy0) sy0 = gy; if (gy + h > sy1) sy1 = gy + h;
+            if (z - rad < sz0) sz0 = z - rad; if (z + rad > sz1) sz1 = z + rad;
           }
-          cg.add(sg);
-          cg.userData.kitNear.push(sg);
+          const box = new THREE.Box3(new THREE.Vector3(sx0, sy0 - 0.5, sz0), new THREE.Vector3(sx1, sy1, sz1));
+          const sphere = box.getBoundingSphere(new THREE.Sphere());
+          const sb = { T, cx: sphere.center.x, cz: sphere.center.z, minY: sy0 - 0.5, maxY: sy1,
+                       radius: sphere.radius, box, sphere, houses, group: null, used: 0 };
+          T.kitSubs.push(sb);
+          for (let hi = 0; hi < houses.length; hi++) T.houseSub.set(houses[hi], sb);
         }
-        for (const [k, list] of farLists) mesh(this.gathered(K.models[k - 1].far, D, list, T.kitSel), K.matFar, cg, c.sphere);
       }
-      // the same block as simple far models, for when it is only partly within reach
-      const { geometry } = this.instanced(this.models.far, T.data, c.start, c.count);
-      geometry.boundingSphere = c.sphere;
-      const f = new THREE.Mesh(geometry, this.matFar);
-      f.matrixAutoUpdate = false;
-      f.raycast = () => {};
-      f.userData.noShadow = true;
-      f.userData.far = true;
-      f.userData.occBox = cg.userData.occBox.clone();
-      cg.userData.far = f;
-      grp.add(cg, f);
     }
     // houses hidden or replaced while this was being built (setHidden): copy their flags into the gathered meshes
     grp.traverse((m) => {
@@ -862,7 +887,16 @@ export class HouseLayer extends GroupLayer {
     this.built++;
   }
 
+  disposeSubBlock(sb) {
+    if (!sb.group) return;
+    if (sb.group.parent) sb.group.parent.remove(sb.group);
+    for (const m of sb.group.children) if (m.isMesh) m.geometry.dispose();
+    sb.group = null;
+    this.builtSubs.delete(sb);
+  }
+
   disposeTile(T) {
+    if (T.kitSubs) for (const sb of T.kitSubs) this.disposeSubBlock(sb);
     this.group.remove(T.meshes);
     T.meshes.traverse((m) => {                   // detach the shared model buffers so only per-house buffers are freed
       if (!m.isMesh) return;
@@ -871,6 +905,9 @@ export class HouseLayer extends GroupLayer {
       m.geometry.dispose();
     });
     T.meshes = null;
+    T.kitSubs = null;
+    T.kitGroup = null;
+    T.houseSub = null;
     this.built--;
   }
 
@@ -880,12 +917,23 @@ export class HouseLayer extends GroupLayer {
     if (T.data.iC[i * 4 + 3] === 3 || T.data.iC[i * 4 + 3] === flag) return;
     T.data.iC[i * 4 + 3] = flag;
     T.far.geometry.attributes.iC.needsUpdate = true;
-    if (T.meshes) T.meshes.traverse((m) => {
-      if (!m.isMesh) return;
-      const list = m.geometry.userData.list, a = m.geometry.attributes.iC;
-      if (list) { const j = list.indexOf(i); if (j < 0) return; a.array[j * 4 + 3] = flag; }
-      a.needsUpdate = true;
-    });
+    // Update lazily-merged kit sub-block in O(house_tris) if currently built
+    const sb = T.houseSub?.get(i);
+    if (sb?.group && this.buildingKit) this.buildingKit.setMergedHidden(sb.group, i, flag > 0 && flag < 4);
+    if (T.meshes) {
+      for (const child of T.meshes.children) {
+        if (!child.userData.sphere) continue;
+        child.traverse((m) => {
+          if (!m.isMesh) return;
+          const list = m.geometry.userData.list, a = m.geometry.attributes.iC;
+          if (!a || !list) return;
+          const j = list.indexOf(i);
+          if (j < 0) return;
+          a.array[j * 4 + 3] = flag;
+          a.needsUpdate = true;
+        });
+      }
+    }
   }
 
   /** Hide every house whose centre lies in a rotated rectangle (scene x, z; half sizes along / across `ang`). */
@@ -934,42 +982,100 @@ export class HouseLayer extends GroupLayer {
   update(camera, fastMoving = false) {
     this.frame++;
     const p = camera.position, half = this.tileM / 2, reach = this.nearR + 50;
-    if (!this.jobs.size && !this.warmingCount && p.distanceToSquared(this.lastCam) < 4 && this.frame % 30 !== 0) return;
+    camera.getWorldDirection(this._dir);
+    if (!this.jobs.size && !this.warmingCount && !this.pendingSubs && p.distanceToSquared(this.lastCam) < 4
+        && this._dir.dot(this.lastDir) > 0.998 && this.frame % 30 !== 0) return;
     this.lastCam.copy(p);
+    this.lastDir.copy(this._dir);
+    this.vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.vp);
     const farMax = this.lowTier && p.y < 250 ? Math.min(this.maxDistance, 1400 + p.y * 6) : this.maxDistance;
+    const kitR = this.uniforms.uKitNear.value > 0 ? this.uniforms.uKitNear.value : 0;
+    const SHADOW_R = 120;
+    const needSubs = [];
     for (const T of this.tiles) {
       const dx = Math.max(Math.abs(p.x - T.cx) - half, 0), dz = Math.max(Math.abs(p.z - T.cz) - half, 0);
       const dy = p.y > T.yMax ? p.y - T.yMax : p.y < T.yMin ? T.yMin - p.y : 0;
       const dist = Math.hypot(dx, dy, dz);
-      T.far.visible = dist < farMax;
+      // T.far draws all houses beyond uKitNear (and reflections) in 1 single draw call per tile
+      T.far.visible = dist < farMax && (dist < 450 || this.frustum.intersectsSphere(T.sphere));
       const near = dist < reach + this.tileM * 0.1;
       T.dist = dist;
       if (near) {
-        if (!T.meshes || T.warming) {               // being built in steps (below) / compiled; the far copies stand in
+        if (!T.meshes || T.warming) {               // being built in steps (below) / compiled; T.far stands in
           if (!fastMoving && !this.jobs.has(T)) this.jobs.set(T, this.buildTileSteps(T));
           T.used = this.frame;
           continue;
         }
         if (!T.meshes.parent) this.group.add(T.meshes);
         T.meshes.visible = true;
-        T.far.visible = false;                    // drawn per block instead
-        for (const cg of T.meshes.children) {     // detailed blocks within reach; simple ones unless fully within it
+        for (const cg of T.meshes.children) {     // tiny genNear (~0.4%) & roofKit blocks
           if (!cg.userData.sphere) continue;
-          const c = cg.userData.sphere.center, r = cg.userData.sphere.radius;
-          const d = Math.hypot(c.x - p.x, c.z - p.z, Math.max(p.y - T.yMax, 0));
-          cg.visible = d < reach + r;
-          if (cg.userData.kit) cg.userData.kit.visible = d < this.roofKitR + r;
-          if (cg.userData.kitNear) for (const sg of cg.userData.kitNear) {
-            const sc = sg.userData.sphere.center;
-            sg.visible = Math.hypot(sc.x - p.x, sc.z - p.z, Math.max(p.y - T.yMax, 0)) < this.buildingKit.uniforms.uKitNear.value + sg.userData.sphere.radius;
+          const sp = cg.userData.sphere, c = sp.center, r = sp.radius;
+          const d = Math.hypot(c.x - p.x, c.z - p.z, Math.max(p.y - (cg.userData.maxY ?? T.yMax), 0));
+          const inFr = this.frustum.intersectsSphere(sp);
+          cg.visible = d < reach + r && (d < SHADOW_R + r || inFr);
+          if (cg.visible) {
+            if (cg.userData.kit) cg.userData.kit.visible = d < this.roofKitR + r && inFr;
+            if (cg.userData.genNear) {
+              const cast = d < SHADOW_R + r;
+              for (const m of cg.userData.genNear) m.castShadow = cast;
+            }
           }
-          cg.userData.far.visible = d > this.nearR - r && d < farMax + r;
+        }
+        // Lazily stream merged 120 m kit sub-blocks only within uKitNear (at most 2 draw calls per sub-block!)
+        if (T.kitSubs && kitR > 0 && dist < kitR + 220) {
+          for (let si = 0; si < T.kitSubs.length; si++) {
+            const sb = T.kitSubs[si];
+            const sd = Math.hypot(sb.cx - p.x, sb.cz - p.z, Math.max(p.y - sb.maxY, 0));
+            const inRange = sd < kitR + sb.radius;
+            if (inRange) {
+              sb.used = this.frame;
+              const cast = sd < SHADOW_R + sb.radius;
+              const vis = cast || this.frustum.intersectsSphere(sb.sphere);
+              if (sb.group) {
+                if (!sb.group.parent) T.kitGroup.add(sb.group);
+                sb.group.visible = vis;
+                if (vis) for (let mi = 0; mi < sb.group.children.length; mi++) sb.group.children[mi].castShadow = cast;
+              } else if (!fastMoving && vis) {
+                needSubs.push([sd, T, sb, cast]);
+              }
+            } else if (sb.group) {
+              sb.group.visible = false;
+              if (sb.group.parent && this.frame - sb.used > 60) T.kitGroup.remove(sb.group);
+            }
+          }
+        } else if (T.kitGroup && T.kitGroup.children.length) {
+          for (let ci = T.kitGroup.children.length - 1; ci >= 0; ci--) T.kitGroup.children[ci].visible = false;
         }
         T.used = this.frame;
       } else if (T.meshes) {
         T.meshes.visible = false;
         if (T.meshes.parent) this.group.remove(T.meshes);   // keep cached off-scene so updateMatrixWorld/traversals skip it
       }
+    }
+    // Build nearest missing merged sub-blocks within 2.5 ms/frame budget (0 spikes while walking!)
+    this.pendingSubs = needSubs.length > 0;
+    if (needSubs.length && this.buildingKit?.ready) {
+      needSubs.sort((a, b) => a[0] - b[0]);
+      const deadline = performance.now() + 2.5;
+      for (let i = 0; i < needSubs.length; i++) {
+        const [, T, sb, cast] = needSubs[i];
+        const sg = this.buildingKit.buildMergedSubBlock(T, sb);
+        applyShadowFlags(sg);
+        for (let mi = 0; mi < sg.children.length; mi++) sg.children[mi].castShadow = cast;
+        sb.group = sg;
+        T.kitGroup.add(sg);
+        this.builtSubs.add(sb);
+        if (performance.now() >= deadline) break;
+      }
+      if (needSubs.length <= 1) this.pendingSubs = false;
+    }
+    // Evict at most 1 stale merged sub-block per frame when cache > 48
+    if (this.builtSubs.size > 48) {
+      let oldest = null;
+      for (const sb of this.builtSubs) if (sb.used < this.frame - 15 && (!oldest || sb.used < oldest.used)) oldest = sb;
+      if (oldest) this.disposeSubBlock(oldest);
     }
     // run the tile builds ~2.5 ms per frame, nearest first (during fast flyovers, advance only prefetched destination tiles)
     if (this.jobs.size) {

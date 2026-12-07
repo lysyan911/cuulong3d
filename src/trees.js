@@ -13,19 +13,21 @@ import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { closeTreeModels, outerCloseTreeModels, selectCloseTrees, CLOSE_TREE_RADIUS } from './near-tree-models.js';
 import { nextTreeModels, outerTreeModels, hillWoodlandSpecies, sugarPalmModel } from './near-tree-species.js';
+import { EXTRA_TREE_SPECIES, streetTreeCloseModels, streetTreeOuterModels } from './street-trees.js';
 import { compileTreeExclusions, exclusionsInBounds, treeExcluded } from './tree-exclusions.js';
 import { applyShadowFlags } from './render/warmup.js';
 
-const SPECIES = ['fruit', 'shade', 'coconut', 'areca', 'banana', 'bamboo', 'thotnot', 'tram', 'nipa', 'forest', 'shrub', 'boulder', 'woodlandLobed', 'woodlandLean', 'dau'];
+const SPECIES = ['fruit', 'shade', 'coconut', 'areca', 'banana', 'bamboo', 'thotnot', 'tram', 'nipa', 'forest', 'shrub', 'boulder', 'woodlandLobed', 'woodlandLean', 'dau', ...EXTRA_TREE_SPECIES.map((e) => e.name)];
 const NS = SPECIES.length;
 const S = Object.fromEntries(SPECIES.map((s, i) => [s, i]));
 // expected trees per 10 m pixel of canopy (near)
 const CH = 4;   // near chunks per tile side (960 m)
-const DENSITY = [0.8, 0.22, 0.5, 0.7, 1.0, 0.3, 0.7, 1.5, 0.6, 0.85, 1.2, 0.8, 0, 0, 0];
+const DENSITY = [0.8, 0.22, 0.5, 0.7, 1.0, 0.3, 0.7, 1.5, 0.6, 0.85, 1.2, 0.8, 0, 0, 0, ...EXTRA_TREE_SPECIES.map(() => 0)];
 // foliage tint (linear multiplier on the leaf textures)
 const TINT = [[0.78, 0.9, 0.7], [0.88, 1.0, 0.78], [1.08, 1.04, 0.72], [0.98, 1.0, 0.74], [1.15, 1.15, 0.68],
               [0.82, 1.0, 0.62], [0.82, 0.95, 0.8], [0.92, 0.94, 0.86], [0.98, 1.0, 0.7], [0.7, 0.84, 0.64],
-              [0.86, 0.92, 0.62], [1, 1, 1], [0.73, 0.86, 0.66], [0.78, 0.91, 0.71], [0.7, 0.84, 0.64]];
+              [0.86, 0.92, 0.62], [1, 1, 1], [0.73, 0.86, 0.66], [0.78, 0.91, 0.71], [0.7, 0.84, 0.64],
+              ...EXTRA_TREE_SPECIES.map((e) => e.tint)];
 
 // ---------------------------------------------------------------- leaf atlas (canvas)
 const AS = 2048;
@@ -225,6 +227,7 @@ const SPRITE = {   // side cell, top cell, width, height
   woodlandLobed: ['woodlandLobedSide', 'woodlandLobedTop', 15, 10.4],
   woodlandLean: ['woodlandLeanSide', 'woodlandLeanTop', 15, 12.1],
   dau: ['broadSide', 'mangoTwig', 9, 25],
+  ...Object.fromEntries(EXTRA_TREE_SPECIES.map((e) => [e.name, e.sprite])),
 };
 function midModel() {
   const m = new Model();
@@ -270,9 +273,19 @@ function treeMaterial(atlas, lod, uniforms) {
           vTint = uTint[sp] * iS.y;
         #else
           vec3 p = position * sc;
-          vTint = (aPart > 0.5 ? uTint[int(iS.w + 0.5)] * aColor : aColor) * iS.y;
+          // ~25% of flowering street trees (aPart > 1.26) bloom, clustered in 60 m street segments; rest stay lush green
+          vec2 bBlk = floor(iP.xz / 60.0);
+          float bSeg = fract(sin(dot(bBlk, vec2(12.9898, 78.233))) * 43758.5453);
+          float bTree = fract(sin(dot(floor(iP.xz * 0.5), vec2(39.346, 11.135)) + iS.z * 17.3) * 24634.6345);
+          float inBloom = step(bTree, bSeg < 0.40 ? 0.55 : 0.05);
+          bool isGatedBloom = aPart > 1.26 && aPart < 1.5;
+          bool showAccent = (aPart > 1.15 && aPart <= 1.26) || (isGatedBloom && inBloom > 0.5);
+          vTint = (aPart > 0.5 && !showAccent ? uTint[int(iS.w + 0.5)] * (isGatedBloom ? vec3(0.76, 0.92, 0.64) : aColor) : aColor) * iS.y;
+          vPart = (isGatedBloom && inBloom < 0.5) ? 1.0 : aPart;
         #endif
-        vPart = aPart;
+        #ifdef MID
+          vPart = aPart;
+        #endif
         vRingY = position.y;
         iSeedR = iS.z;
         float sway = step(0.5, aPart) * step(aPart, 1.5) * (sin(uTime * 1.5 + iS.z * 6.283 + p.y * 0.12) * 0.6 + sin(uTime * 2.6 + iS.z * 3.7) * 0.3);
@@ -286,7 +299,12 @@ function treeMaterial(atlas, lod, uniforms) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vTint; varying float vPart; varying float vRingY; varying float iSeedR;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        diffuseColor.rgb *= vTint;
+        if (vPart > 1.15 && vPart < 1.5) {
+          float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb = vec3(mix(0.42, 1.25, clamp(lum * 4.5, 0.0, 1.0))) * vTint;
+        } else {
+          diffuseColor.rgb *= vTint;
+        }
         #ifdef MID
           // a sprite crown is lit like its sunny top: darken for the shade inside it, more as crowns merge into forest
           diffuseColor.rgb *= vec3(0.60, 0.64, 0.66) * mix(1.0, 0.72, smoothstep(1200.0, 4000.0, length(vViewPosition)));
@@ -316,7 +334,8 @@ function treeMaterial(atlas, lod, uniforms) {
 
 // ---------------------------------------------------------------- layer
 const MODEL_HEIGHT = { fruit: 8, shade: 15, coconut: 13.5, areca: 12, banana: 5, bamboo: 12.5, thotnot: 18.842856, tram: 14,
-                       nipa: 5.5, forest: 9.088, shrub: 2.680, boulder: 1.8, woodlandLobed: 10.120, woodlandLean: 11.761, dau: 24.708 };   // actual near-mesh metres at scale1; sprite frames include alpha padding
+                       nipa: 5.5, forest: 9.088, shrub: 2.680, boulder: 1.8, woodlandLobed: 10.120, woodlandLean: 11.761, dau: 24.708,
+                       ...Object.fromEntries(EXTRA_TREE_SPECIES.map((e) => [e.name, e.height])) };   // actual near-mesh metres at scale1; sprite frames include alpha padding
 
 export class TreeLayer {
   /** terrain: for ground heights; nearR: full trees within (m); farR: sprite trees within (m). */
@@ -345,10 +364,12 @@ export class TreeLayer {
     this.matNear = treeMaterial(atlas, 'NEAR', this.uniforms);
     this.matMid = treeMaterial(atlas, 'MID', this.uniforms);
     this.models = speciesModels();
+    this.speciesIndex = S;
+    this.speciesNames = SPECIES;
     // Outer trees share the close silhouettes. Public models stay cheap for their bulk reuse in paddies.
-    for (const [name, model] of Object.entries({...outerCloseTreeModels(Model, CELL, uvRect, BARK), ...outerTreeModels(Model, CELL, uvRect, BARK)})) this.models[S[name]] = model;
+    for (const [name, model] of Object.entries({...outerCloseTreeModels(Model, CELL, uvRect, BARK), ...outerTreeModels(Model, CELL, uvRect, BARK), ...streetTreeOuterModels(Model, CELL, uvRect)})) this.models[S[name]] = model;
     this.closeModels = [];
-    for (const [name, model] of Object.entries({...closeTreeModels(Model, CELL, uvRect, BARK), ...nextTreeModels(Model, CELL, uvRect, BARK)})) this.closeModels[S[name]] = model;
+    for (const [name, model] of Object.entries({...closeTreeModels(Model, CELL, uvRect, BARK), ...nextTreeModels(Model, CELL, uvRect, BARK), ...streetTreeCloseModels(Model, CELL, uvRect)})) this.closeModels[S[name]] = model;
     this.baseTriangles = this.models.map(g => g.index.count / 3);
     this.detailTriangles = this.closeModels.map(g => g.index.count / 3);
     this.closeChunks = new Map();
@@ -505,7 +526,7 @@ export class TreeLayer {
     m.matrixAutoUpdate = false;
     m.raycast = () => {};
     m.frustumCulled = true;
-    if (mat === this.matNear) applyShadowFlags(m);
+    if (mat === this.matNear) { m.userData.dynamicShadow = true; applyShadowFlags(m); }
     return m;
   }
 
@@ -636,7 +657,12 @@ export class TreeLayer {
     // are sufficient through the 650 m forest haze; don't submit invisible village crowns.
     const wet = this.terrain.wetland;
     const immersed = wet && p.y < wet.level + 80 && wet.floodAt(p.x, -p.z) > .8;
-    const nearR = immersed ? 0 : this.nearR, farR = immersed ? Math.min(650, this.farR) : this.farR;
+    // At street level (< 45 m above ground), trees > 500 m away are hidden behind facades/hedgerows; sprites read identically
+    const camAlt = p.y - this.terrain.heightAt(p.x, -p.z) * this.meta.vert_exag;
+    const altK = Math.min(1, Math.max(0, (camAlt - 30) / 60));
+    const streetNear = Math.min(this.nearR, 520 + (this.nearR - 520) * altK);
+    const streetFar = Math.min(this.farR, 3500 + (this.farR - 3500) * altK);
+    const nearR = immersed ? 0 : streetNear, farR = immersed ? Math.min(650, this.farR) : streetFar;
     this.uniforms.uNearR.value = nearR; this.uniforms.uFarR.value = farR;
     const want = [];
     for (const T of this.tiles) {
@@ -666,6 +692,12 @@ export class TreeLayer {
               const job = this.jobs.get(jobKey);
               if (!job) this.jobs.set(jobKey, { dist: cd - 200, T, near: true, cx, cy, key, ccx, ccz, cm, steps: this.instanceSteps(T, true, [cx, cy]) });
               else job.dist = cd - 200;
+            } else if (inReach && g) {
+              const cast = cd < 140;
+              if (g.userData.castShadow !== cast) {
+                g.userData.castShadow = cast;
+                for (let mi = 0; mi < g.children.length; mi++) g.children[mi].castShadow = cast;
+              }
             } else if (!inReach) {
               if (this.jobs.has(jobKey)) this.jobs.delete(jobKey);
               if (g) { this.dispose(g); T.chunks.delete(key); }

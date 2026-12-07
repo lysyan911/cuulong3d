@@ -1,0 +1,909 @@
+{
+  "models": 25,
+  "glbs": 50,
+  "shared_atlas_bytes": 479476,
+  "gpu_atlas_mip_bytes": 11184811,
+  "total_glb_bytes": 2407956,
+  "assets": [
+    {
+      "id": "tube-05-tall",
+      "type": "shophouse",
+      "near": {
+        "triangles": 854,
+        "bounds_min": [
+          -2.46,
+          0.0,
+          -7.7
+        ],
+        "bounds_max": [
+          2.46,
+          19.955,
+          8.8
+        ],
+        "bytes": 79420,
+        "max_endpoint_triangles": 1316,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 84,
+        "bounds_min": [
+          -2.5,
+          0.0,
+          -7.7
+        ],
+        "bounds_max": [
+          2.5,
+          17.225,
+          7.7
+        ],
+        "bytes": 12100,
+        "max_endpoint_triangles": 120,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "tube-compact-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 356,
+        "bounds_min": [
+          -2.04,
+          0.0,
+          -3.66
+        ],
+        "bounds_max": [
+          2.04,
+          10.945,
+          4.4
+        ],
+        "bytes": 35664,
+        "max_endpoint_triangles": 592,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -2.1,
+          0.0,
+          -3.7
+        ],
+        "bounds_max": [
+          2.1,
+          10.525,
+          3.7
+        ],
+        "bytes": 8664,
+        "max_endpoint_triangles": 84,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-open-shop-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 500,
+        "bounds_min": [
+          -2.58,
+          0.0,
+          -7.225
+        ],
+        "bounds_max": [
+          2.58,
+          13.605,
+          8.4
+        ],
+        "bytes": 47220,
+        "max_endpoint_triangles": 656,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -2.6,
+          0.0,
+          -7.2
+        ],
+        "bounds_max": [
+          2.6,
+          10.875,
+          7.2
+        ],
+        "bytes": 8660,
+        "max_endpoint_triangles": 72,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-glass-shop-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 444,
+        "bounds_min": [
+          -2.58,
+          0.0,
+          -7.47
+        ],
+        "bounds_max": [
+          2.58,
+          13.755,
+          8.29
+        ],
+        "bytes": 44748,
+        "max_endpoint_triangles": 728,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -2.6,
+          0.0,
+          -7.45
+        ],
+        "bounds_max": [
+          2.6,
+          11.025,
+          7.45
+        ],
+        "bytes": 8664,
+        "max_endpoint_triangles": 84,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-wide-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 612,
+        "bounds_min": [
+          -4.7,
+          0.0,
+          -7.72
+        ],
+        "bounds_max": [
+          4.7,
+          13.705,
+          8.9
+        ],
+        "bytes": 61004,
+        "max_endpoint_triangles": 1152,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -4.7,
+          0.0,
+          -7.7
+        ],
+        "bounds_max": [
+          4.7,
+          10.975,
+          7.7
+        ],
+        "bytes": 8572,
+        "max_endpoint_triangles": 96,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-corner-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 718,
+        "bounds_min": [
+          -4.58,
+          0.0,
+          -6.95
+        ],
+        "bounds_max": [
+          4.62,
+          13.705,
+          8.05
+        ],
+        "bytes": 74788,
+        "max_endpoint_triangles": 2044,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -4.6,
+          0.0,
+          -6.95
+        ],
+        "bounds_max": [
+          4.6,
+          10.975,
+          6.95
+        ],
+        "bytes": 8660,
+        "max_endpoint_triangles": 96,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-old-hoa-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 414,
+        "bounds_min": [
+          -4.02,
+          0.0,
+          -6.76
+        ],
+        "bounds_max": [
+          4.02,
+          8.65,
+          7.5
+        ],
+        "bytes": 38600,
+        "max_endpoint_triangles": 618,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 32,
+        "bounds_min": [
+          -4.05,
+          0.0,
+          -6.75
+        ],
+        "bounds_max": [
+          4.05,
+          8.6,
+          6.75
+        ],
+        "bytes": 5816,
+        "max_endpoint_triangles": 44,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "shophouse-colonnade-01",
+      "type": "shophouse",
+      "near": {
+        "triangles": 548,
+        "bounds_min": [
+          -4.22,
+          0.0,
+          -6.84
+        ],
+        "bounds_max": [
+          4.22,
+          8.84,
+          7.38
+        ],
+        "bytes": 48416,
+        "max_endpoint_triangles": 1428,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 32,
+        "bounds_min": [
+          -4.15,
+          0.0,
+          -6.75
+        ],
+        "bounds_max": [
+          4.15,
+          8.75,
+          6.75
+        ],
+        "bytes": 5820,
+        "max_endpoint_triangles": 44,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "rural-flat-01",
+      "type": "rural",
+      "near": {
+        "triangles": 312,
+        "bounds_min": [
+          -3.0,
+          0.0,
+          -5.5
+        ],
+        "bounds_max": [
+          3.0,
+          4.9,
+          5.95
+        ],
+        "bytes": 30264,
+        "max_endpoint_triangles": 416,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 24,
+        "bounds_min": [
+          -2.98,
+          0.0,
+          -5.55
+        ],
+        "bounds_max": [
+          2.98,
+          3.84,
+          5.55
+        ],
+        "bytes": 3956,
+        "max_endpoint_triangles": 24,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "rural-flat-02",
+      "type": "rural",
+      "near": {
+        "triangles": 634,
+        "bounds_min": [
+          -4.95,
+          0.0,
+          -6.75
+        ],
+        "bounds_max": [
+          4.95,
+          8.28,
+          7.345
+        ],
+        "bytes": 59984,
+        "max_endpoint_triangles": 946,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 48,
+        "bounds_min": [
+          -4.8,
+          0.0,
+          -6.7
+        ],
+        "bounds_max": [
+          4.8,
+          7.725,
+          6.7
+        ],
+        "bytes": 6888,
+        "max_endpoint_triangles": 48,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "rural-compact-tin",
+      "type": "rural",
+      "near": {
+        "triangles": 196,
+        "bounds_min": [
+          -3.05,
+          0.0,
+          -4.6
+        ],
+        "bounds_max": [
+          3.05,
+          4.4,
+          4.7
+        ],
+        "bytes": 21832,
+        "max_endpoint_triangles": 404,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 20,
+        "bounds_min": [
+          -3.0,
+          0.0,
+          -4.6
+        ],
+        "bounds_max": [
+          3.0,
+          4.65,
+          4.6
+        ],
+        "bytes": 3880,
+        "max_endpoint_triangles": 20,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "rural-compact-tile",
+      "type": "rural",
+      "near": {
+        "triangles": 240,
+        "bounds_min": [
+          -3.05,
+          0.0,
+          -4.6
+        ],
+        "bounds_max": [
+          3.05,
+          4.75,
+          4.7
+        ],
+        "bytes": 24924,
+        "max_endpoint_triangles": 448,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 20,
+        "bounds_min": [
+          -3.0,
+          0.0,
+          -4.6
+        ],
+        "bounds_max": [
+          3.0,
+          4.65,
+          4.6
+        ],
+        "bytes": 3880,
+        "max_endpoint_triangles": 20,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "maithai-01",
+      "type": "rural",
+      "near": {
+        "triangles": 312,
+        "bounds_min": [
+          -3.95,
+          0.0,
+          -6.25
+        ],
+        "bounds_max": [
+          3.95,
+          6.09,
+          6.575
+        ],
+        "bytes": 30132,
+        "max_endpoint_triangles": 520,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 20,
+        "bounds_min": [
+          -3.9,
+          0.0,
+          -6.2
+        ],
+        "bounds_max": [
+          3.9,
+          6.25,
+          6.2
+        ],
+        "bytes": 3932,
+        "max_endpoint_triangles": 20,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "maithai-02",
+      "type": "rural",
+      "near": {
+        "triangles": 418,
+        "bounds_min": [
+          -5.9,
+          0.0,
+          -7.8
+        ],
+        "bounds_max": [
+          5.9,
+          6.57,
+          8.175
+        ],
+        "bytes": 37588,
+        "max_endpoint_triangles": 626,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 20,
+        "bounds_min": [
+          -5.8,
+          0.0,
+          -7.7
+        ],
+        "bounds_max": [
+          5.8,
+          6.25,
+          7.7
+        ],
+        "bytes": 3932,
+        "max_endpoint_triangles": 20,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "villa-01",
+      "type": "villa",
+      "near": {
+        "triangles": 776,
+        "bounds_min": [
+          -5.6,
+          0.0,
+          -7.35
+        ],
+        "bounds_max": [
+          5.6,
+          9.77,
+          8.675
+        ],
+        "bytes": 69948,
+        "max_endpoint_triangles": 1818,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 32,
+        "bounds_min": [
+          -5.4,
+          0.0,
+          -7.15
+        ],
+        "bounds_max": [
+          5.4,
+          9.7,
+          7.15
+        ],
+        "bytes": 5764,
+        "max_endpoint_triangles": 44,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "villa-02",
+      "type": "villa",
+      "near": {
+        "triangles": 596,
+        "bounds_min": [
+          -5.35,
+          0.0,
+          -7.0
+        ],
+        "bounds_max": [
+          5.35,
+          9.44,
+          8.45
+        ],
+        "bytes": 58084,
+        "max_endpoint_triangles": 1400,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 48,
+        "bounds_min": [
+          -5.2,
+          0.0,
+          -6.95
+        ],
+        "bounds_max": [
+          5.2,
+          7.775,
+          6.95
+        ],
+        "bytes": 6844,
+        "max_endpoint_triangles": 60,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "flats-block-01",
+      "type": "block",
+      "near": {
+        "triangles": 3702,
+        "bounds_min": [
+          -9.25,
+          0.0,
+          -10.0
+        ],
+        "bounds_max": [
+          9.25,
+          19.955,
+          10.075
+        ],
+        "bytes": 350400,
+        "max_endpoint_triangles": 13126,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 84,
+        "bounds_min": [
+          -9.2,
+          0.0,
+          -9.2
+        ],
+        "bounds_max": [
+          9.2,
+          17.225,
+          9.2
+        ],
+        "bytes": 12004,
+        "max_endpoint_triangles": 108,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "school-block-01",
+      "type": "school",
+      "near": {
+        "triangles": 1056,
+        "bounds_min": [
+          -11.5,
+          0.0,
+          -6.0
+        ],
+        "bounds_max": [
+          11.5,
+          9.47,
+          6.0
+        ],
+        "bytes": 105888,
+        "max_endpoint_triangles": 3772,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 32,
+        "bounds_min": [
+          -11.4,
+          0.0,
+          -5.9
+        ],
+        "bounds_max": [
+          11.4,
+          9.45,
+          5.9
+        ],
+        "bytes": 5788,
+        "max_endpoint_triangles": 44,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "office-block-01",
+      "type": "office",
+      "near": {
+        "triangles": 1510,
+        "bounds_min": [
+          -10.32,
+          0.0,
+          -8.32
+        ],
+        "bounds_max": [
+          10.32,
+          15.2,
+          10.16
+        ],
+        "bytes": 213200,
+        "max_endpoint_triangles": 6090,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -10.2,
+          0.0,
+          -8.2
+        ],
+        "bounds_max": [
+          10.2,
+          11.525,
+          8.2
+        ],
+        "bytes": 8568,
+        "max_endpoint_triangles": 84,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "hotel-tower-01",
+      "type": "hotel",
+      "near": {
+        "triangles": 3408,
+        "bounds_min": [
+          -7.4,
+          0.0,
+          -8.4
+        ],
+        "bounds_max": [
+          7.4,
+          27.03,
+          10.41
+        ],
+        "bytes": 422084,
+        "max_endpoint_triangles": 13430,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 108,
+        "bounds_min": [
+          -7.2,
+          0.0,
+          -8.2
+        ],
+        "bounds_max": [
+          7.2,
+          24.525,
+          8.2
+        ],
+        "bytes": 15400,
+        "max_endpoint_triangles": 144,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "commercial-block-01",
+      "type": "commercial",
+      "near": {
+        "triangles": 1508,
+        "bounds_min": [
+          -9.28,
+          0.0,
+          -11.28
+        ],
+        "bounds_max": [
+          9.28,
+          12.04,
+          12.7
+        ],
+        "bytes": 205388,
+        "max_endpoint_triangles": 7164,
+        "endpoint_checks": 8
+      },
+      "far": {
+        "triangles": 60,
+        "bounds_min": [
+          -9.2,
+          0.0,
+          -11.2
+        ],
+        "bounds_max": [
+          9.2,
+          11.725,
+          11.2
+        ],
+        "bytes": 8552,
+        "max_endpoint_triangles": 96,
+        "endpoint_checks": 8
+      }
+    },
+    {
+      "id": "market-hall-02",
+      "type": "market",
+      "near": {
+        "triangles": 604,
+        "bounds_min": [
+          -9.725,
+          0.0,
+          -14.7
+        ],
+        "bounds_max": [
+          9.725,
+          8.5,
+          15.7
+        ],
+        "bytes": 55776,
+        "max_endpoint_triangles": 984,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 20,
+        "bounds_min": [
+          -9.9,
+          0.0,
+          -14.8
+        ],
+        "bounds_max": [
+          9.9,
+          7.1,
+          14.8
+        ],
+        "bytes": 3900,
+        "max_endpoint_triangles": 20,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "petrol-station-01",
+      "type": "commercial",
+      "near": {
+        "triangles": 226,
+        "bounds_min": [
+          -7.35,
+          0.0,
+          -8.0
+        ],
+        "bounds_max": [
+          7.35,
+          6.1,
+          8.4
+        ],
+        "bytes": 22108,
+        "max_endpoint_triangles": 226,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 36,
+        "bounds_min": [
+          -7.3,
+          0.0,
+          -8.0
+        ],
+        "bounds_max": [
+          7.3,
+          6.0,
+          8.25
+        ],
+        "bytes": 4000,
+        "max_endpoint_triangles": 36,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "canal-stilt-wide",
+      "type": "rural",
+      "near": {
+        "triangles": 488,
+        "bounds_min": [
+          -3.95,
+          0.02,
+          -6.45
+        ],
+        "bounds_max": [
+          3.95,
+          6.32,
+          6.45
+        ],
+        "bytes": 42740,
+        "max_endpoint_triangles": 728,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 68,
+        "bounds_min": [
+          -3.9,
+          0.0,
+          -6.45
+        ],
+        "bounds_max": [
+          3.9,
+          6.3,
+          6.45
+        ],
+        "bytes": 7308,
+        "max_endpoint_triangles": 68,
+        "endpoint_checks": 4
+      }
+    },
+    {
+      "id": "khmer-house-wide",
+      "type": "rural",
+      "near": {
+        "triangles": 552,
+        "bounds_min": [
+          -4.1,
+          0.02,
+          -6.55
+        ],
+        "bounds_max": [
+          4.1,
+          7.75,
+          7.492
+        ],
+        "bytes": 48960,
+        "max_endpoint_triangles": 696,
+        "endpoint_checks": 4
+      },
+      "far": {
+        "triangles": 68,
+        "bounds_min": [
+          -4.0,
+          0.0,
+          -6.45
+        ],
+        "bounds_max": [
+          4.0,
+          7.7,
+          6.45
+        ],
+        "bytes": 7244,
+        "max_endpoint_triangles": 68,
+        "endpoint_checks": 4
+      }
+    }
+  ]
+}

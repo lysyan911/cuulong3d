@@ -16,6 +16,8 @@ let ctx = null, target = null, depthTarget = null;
 const compileQueue = [];
 let compileRunning = false;
 
+export function setWarmFlying() {}
+
 function pumpCompileQueue() {
   if (compileRunning || !compileQueue.length) return;
   compileRunning = true;
@@ -361,7 +363,11 @@ export function warmCatalog({ terrain, trees, buildings, roads3d, streets, paddi
   // 6. Paddies
   if (paddies?.material) root.add(new THREE.Mesh(tinyGeo(), paddies.material));
 
+  // Warm core map layers ahead of canonical GLB variants so early flights never hit uncompiled terrain/tree/house/road shaders.
+  const coreP = warm(root, { batchSize: 1, priority: 2 });
+
   // 7. Canonical weathered GLB PBR variants actually used by instanced props/landmarks/yards/temples
+  const glbRoot = new THREE.Group();
   const makeStd = (opts, phys = false) => {
     const m = phys ? new THREE.MeshPhysicalMaterial(opts) : new THREE.MeshStandardMaterial(opts);
     m.onBeforeCompile = (sh) => patchCloudShadow(sh, cloudUniforms());
@@ -394,26 +400,24 @@ export function warmCatalog({ terrain, trees, buildings, roads3d, streets, paddi
   for (const [geo, opts, phys, noShadow] of stdVariants) {
     const im = new THREE.InstancedMesh(geo, makeStd(opts, phys), 1);
     if (noShadow) im.userData.noShadow = true;
-    root.add(im);
+    glbRoot.add(im);
   }
-  return warm(root, { batchSize: 1, priority: 0 });
+  const glbP = warm(glbRoot, { batchSize: 1, priority: 0 });
+  return Promise.all([coreP, glbP]).then(() => {});
 }
 
-/** Pre-compile buildingKit near & far shaders before buildings swaps them in. */
+/** Pre-compile buildingKit baked shader before buildings swaps it in. */
 export function warmBuildingKit(kit) {
-  if (!ctx || !kit?.ready || !kit.models?.[0]) return Promise.resolve();
+  if (!ctx || !kit?.ready || !kit.matNear) return Promise.resolve();
   const root = new THREE.Group();
-  for (const [model, mat] of [[kit.models[0].near, kit.matNear], [kit.models[0].far, kit.matFar]]) {
-    const g = new THREE.InstancedBufferGeometry();
-    g.index = model.index;
-    for (const [k, a] of Object.entries(model.attributes)) g.setAttribute(k, a);
-    g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(4), 4));
-    g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array([5, 10, 4]), 3));
-    g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Uint8Array(4), 4));
-    g.setAttribute('iRoof', new THREE.InstancedBufferAttribute(new Uint8Array(3), 3, true));
-    g.setAttribute('iWall', new THREE.InstancedBufferAttribute(new Uint8Array(3), 3, true));
-    g.instanceCount = 1;
-    root.add(new THREE.Mesh(g, mat));
-  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1], 2));
+  g.setAttribute('aWall', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+  g.setAttribute('aRoof', new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+  g.setAttribute('aHouse', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+  g.setIndex([0, 1, 2]);
+  root.add(new THREE.Mesh(g, kit.matNear));
+  if (kit.matNear2) root.add(new THREE.Mesh(g, kit.matNear2));
   return warm(root, { batchSize: 1, priority: 1 });
 }

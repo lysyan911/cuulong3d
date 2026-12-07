@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "atlas": "market-riverside-atlas.jpg",
+  "bundle": "riverside.glb",
+  "models": [
+    {
+      "id": "promenade-tile",
+      "triangles": 30
+    },
+    {
+      "id": "river-railing",
+      "triangles": 140
+    },
+    {
+      "id": "park-bench",
+      "triangles": 40
+    },
+    {
+      "id": "park-lamp",
+      "triangles": 294
+    },
+    {
+      "id": "park-planter",
+      "triangles": 188
+    },
+    {
+      "id": "river-kiosk",
+      "triangles": 192
+    },
+    {
+      "id": "basa-monument",
+      "triangles": 370
+    },
+    {
+      "id": "ferry-shelter",
+      "triangles": 286
+    },
+    {
+      "id": "ferry-booth",
+      "triangles": 102
+    },
+    {
+      "id": "ferry-ramp",
+      "triangles": 194
+    }
+  ]
+}

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {cloudUniforms,patchCloudShadow} from './render/atmosphere.js';
-import {warm} from './render/warmup.js';
+import {warm,applyShadowFlags} from './render/warmup.js';
+import {queueCpuJob,fetchBuffer} from './render/prepare.js';
 
 const MODEL='models/mekong-places/',DATA='data/',CELL=768,MAX_CALLS=16,MAX_TRIANGLES=160000,MAX_CACHE=24;
 function profile(kind,s){
@@ -42,11 +43,16 @@ export class MekongPlacesLayer{
       if(!needed.has(model.id))continue;
       for(const lod of ['near','far']){
         const a=model[lod];if(!a)continue;
-        const gltf=await loader.loadAsync(this.modelsUrl+a.file);gltf.scene.updateMatrixWorld(true);const geometries=[];
-        gltf.scene.traverse(o=>{if(o.isMesh){const g=o.geometry.clone().applyMatrix4(o.matrixWorld);for(const key of Object.keys(g.attributes))if(!['position','normal','color','uv'].includes(key))g.deleteAttribute(key);geometries.push(g);o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];materials.forEach(m=>m.dispose());}});
-        if(this.dead){geometries.forEach(g=>g.dispose());return;}
-        const g=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!g)throw Error('Mekong kit attributes differ');
-        this.models.set(model.id+'-'+lod,{geometry:g,reference:model.reference,triangles:a.triangles});
+        const buf=await fetchBuffer(this.modelsUrl+a.file,0);
+        const gltf=await queueCpuJob(()=>new Promise((res,rej)=>loader.parse(buf,this.modelsUrl,res,rej)),0,{heavy:true});
+        await queueCpuJob(()=>{
+          gltf.scene.updateMatrixWorld(true);const geometries=[];
+          gltf.scene.traverse(o=>{if(o.isMesh){const g=o.geometry.clone().applyMatrix4(o.matrixWorld);for(const key of Object.keys(g.attributes))if(!['position','normal','color','uv'].includes(key))g.deleteAttribute(key);geometries.push(g);o.geometry.dispose();const materials=Array.isArray(o.material)?o.material:[o.material];materials.forEach(m=>m.dispose());}});
+          if(this.dead){geometries.forEach(g=>g.dispose());return;}
+          const g=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!g)throw Error('Mekong kit attributes differ');
+          this.models.set(model.id+'-'+lod,{geometry:g,reference:model.reference,triangles:a.triangles});
+        },0);
+        if(this.dead)return;
       }
     }
     const grouped=new Map();
@@ -105,7 +111,7 @@ export class MekongPlacesLayer{
       for(const r of entry.rows){const g=yield* this.deform(r,lod,entry.centre);if(g)parts.push(g);for(const row of r.piers||[]){const p=this.pier(r,row,entry.centre);if(p)parts.push(p);}yield;}
       if(this.dead)return null;
       const geometry=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());parts=[];if(!geometry)continue;
-      geometry.computeBoundingBox();geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,this.material);mesh.matrixAutoUpdate=false;mesh.name=entry.key+'-'+lod;mesh.userData.noShadow=lod==='far'||entry.kind==='banks';mesh.visible=false;mesh.frustumCulled=true;group.add(mesh);meshes.push({mesh,lod,triangles:geometry.index?geometry.index.count/3:geometry.attributes.position.count/3});
+      geometry.computeBoundingBox();geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,this.material);mesh.matrixAutoUpdate=false;mesh.name=entry.key+'-'+lod;mesh.userData.noShadow=lod==='far'||entry.kind==='banks';mesh.visible=false;mesh.frustumCulled=true;applyShadowFlags(mesh);group.add(mesh);meshes.push({mesh,lod,triangles:geometry.index?geometry.index.count/3:geometry.attributes.position.count/3});
       yield;
     }
     group.visible=false;(entry.kind==='bridges'?this.bridgeGroup:this.bankGroup).add(group);

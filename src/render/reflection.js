@@ -70,7 +70,9 @@ export class WaterReflection {
     // While flying, refresh reflections strictly on frameIdx % 4 === 0 (even frames, never colliding with odd shadow frames).
     if (flying && fIdx % 4 !== 0) return;
     if (!flying && !doSettle && R.x === 1 && waterY === this.lastY) {
-      if (justSettled || (this.lastView.equals(camera.matrixWorld) && this.frame % this.interval !== 0)) return;
+      const still = this.lastView.equals(camera.matrixWorld);
+      const step = still ? Math.max(12, this.interval * 3) : this.interval;
+      if (justSettled || (fIdx % step !== 0)) return;
     }
     this.lastView.copy(camera.matrixWorld);
     this.lastY = waterY;
@@ -110,10 +112,10 @@ export class WaterReflection {
 
     const shadowAuto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
-    if (!this.bulk || this.frame - this.cachedHideFrame >= 60) {
+    if (!this.bulk || this.frame - this.cachedHideFrame >= 30) {
       this.cachedHideFrame = this.frame;
       this.bulk = [];
-      this.scene.traverse((o) => { if (o.isMesh && (o.userData.noShadow || o.userData.noReflect)) this.bulk.push(o); });
+      this.scene.traverse((o) => { if (o.isMesh && ((o.userData.noShadow && !o.userData.reflectInWater) || o.userData.noReflect)) this.bulk.push(o); });
       if (REFLECT_ALWAYS.size) {
         const keep = (o) => REFLECT_ALWAYS.has(o.name);
         const has = (o) => keep(o) || o.children.some(has);

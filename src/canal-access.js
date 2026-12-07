@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
 import { warm } from './render/warmup.js';
+import { queueCpuJob, fetchBuffer } from './render/prepare.js';
 
 const RANGE = 250, CELL = 200, MAX_BOATS = 6, MAX_CALLS = 4, MAX_TRIANGLES = 24999;
 const SUPPORT_RANGE = 180, MAX_SUPPORT_HOUSES = 12;
@@ -89,13 +90,16 @@ export class CanalAccessLayer {
       this.supportMaterial.onBeforeCompile = sh => patchCloudShadow(sh,cloudUniforms());
       this.supportMaterial.customProgramCacheKey = () => 'canal-post-extension-v1';
       this.supportMesh = new THREE.InstancedMesh(this.supportGeometry,this.supportMaterial,MAX_SUPPORT_HOUSES*2);
-      this.supportMesh.name = 'wet-rear-post-extensions'; this.supportMesh.count = 0; this.supportMesh.raycast = () => {};
+      this.supportMesh.name = 'wet-rear-post-extensions'; this.supportMesh.count = 0; this.supportMesh.visible = false; this.supportMesh.raycast = () => {};
       this.supportMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.supportMesh.castShadow = true; this.supportMesh.receiveShadow = true; this.supportGroup.add(this.supportMesh);
       await warm(this.supportMesh, { batchSize: 1, priority: 0 });
     }
     if (!anchors.length) { if (!this.dead) this.ready = true; return; }
-    const gltf = await new GLTFLoader().loadAsync(this.modelsUrl+kit.file), parts = [];
+    const buf = await fetchBuffer(this.modelsUrl+kit.file, 0);
+    const loader = new GLTFLoader();
+    const gltf = await queueCpuJob(() => new Promise((res, rej) => loader.parse(buf, this.modelsUrl, res, rej)), 0, { heavy: true });
+    const parts = [];
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse(o => {
       if (!o.isMesh) return;
@@ -118,7 +122,7 @@ export class CanalAccessLayer {
     this.material.onBeforeCompile = sh => patchCloudShadow(sh,cloudUniforms());
     this.material.customProgramCacheKey = () => 'canal-sampan-static-v1';
     this.mesh = new THREE.InstancedMesh(this.geometry,this.material,this.cap);
-    this.mesh.name = 'moored-blue-sampans'; this.mesh.count = 0; this.mesh.raycast = () => {};
+    this.mesh.name = 'moored-blue-sampans'; this.mesh.count = 0; this.mesh.visible = false; this.mesh.raycast = () => {};
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     // No noShadow flag: the near moorings cast/receive shadows and appear in reflections.
     this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.group.add(this.mesh);

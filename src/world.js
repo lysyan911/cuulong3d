@@ -39,11 +39,15 @@ export class GroupLayer {
     const gHalf = (this.meta.group * this.meta.grid_res_m) / 2;
     const inner = this.ribbon ? this.ribbon.value * 0.7 : 0;
     const lowCap = this.lowTier && p.y < 3000 ? 2200 + p.y * 10 : Infinity;
+    const streetMinorCap = p.y < 120 ? 4500 : Infinity;
+    const streetMajorCap = p.y < 45 ? 12000 : Infinity;
     for (let i = 0; i < this.cells.length; i++) {
       const c = this.cells[i];
       const half = c.half || gHalf, ax = Math.abs(p.x - c.centre.x), az = Math.abs(p.z - c.centre.z);
       const dx = Math.max(ax - half, 0), dz = Math.max(az - half, 0);
-      const maxD = lowCap < c.maxDistance ? lowCap : c.maxDistance;
+      let maxD = lowCap < c.maxDistance ? lowCap : c.maxDistance;
+      if (c.maxDistance <= 22000 && streetMinorCap < maxD) maxD = streetMinorCap;
+      else if (streetMajorCap < maxD) maxD = streetMajorCap;
       c.obj.visible = Math.hypot(dx, dz, p.y) < maxD;
       // a cell entirely inside the 3D road zone: its lines are faded out there anyway, don't draw them
       if (inner && p.y < inner && Math.hypot(ax + half, az + half) < inner) c.obj.visible = false;

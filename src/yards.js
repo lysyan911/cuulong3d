@@ -4,8 +4,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
-import { warm } from './render/warmup.js';
-import { queueTextureUploads } from './render/prepare.js';
+import { warm, applyShadowFlags } from './render/warmup.js';
+import { queueTextureUploads, queueCpuJob, fetchBuffer } from './render/prepare.js';
 
 const CELL = 100, RANGE = 230, WEED_RANGE = 150;
 const MAX_CALLS = 40, MAX_TRIANGLES = 300000, MAX_CELLS = 24;
@@ -21,26 +21,30 @@ export class YardLayer {
     this.frustum = new THREE.Frustum(); this.vp = new THREE.Matrix4();
     this._p = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0); this._m = new THREE.Matrix4(); this._box = new THREE.Box3();
+    this._lastCam = new THREE.Vector3(Infinity, Infinity, Infinity); this._lastDir = new THREE.Vector3(); this._dir = new THREE.Vector3();
+    this._dirty = true;
   }
 
   async load() {
     if (!this.enabled) return;                 // phones: off, no atlas/data requests
-    const [index, kit, gltf] = await Promise.all([
+    const [index, kit, buf] = await Promise.all([
       fetch(`${this.dataUrl}yards/index.json`).then(r => { if (!r.ok) throw Error('Yard index unavailable'); return r.json(); }),
       fetch('models/yards/kit.json').then(r => r.json()),
-      new GLTFLoader().loadAsync('models/yards/yards.glb'),
+      fetchBuffer('models/yards/yards.glb', 0),
     ]);
+    const loader = new GLTFLoader();
+    const gltf = await queueCpuJob(() => new Promise((res, rej) => loader.parse(buf, 'models/yards/', res, rej)), 0, { heavy: true });
     this.index = index; this.kit = kit;
     if (index.cell_m !== CELL) throw Error('Unsupported yard cell size');
     const objects = new Map();
     gltf.scene.traverse(o => { if (o.isMesh) objects.set(o.name, o); });
-    this.models = index.models.map(id => {
+    this.models = await queueCpuJob(() => index.models.map(id => {
       const mesh = objects.get(id);
       if (!mesh) throw Error(`Missing yard model: ${id}`);
       mesh.geometry.computeVertexNormals(); mesh.geometry.computeBoundingBox();
       return { geometry: mesh.geometry, triangles: mesh.geometry.index.count / 3,
                kind: kit.models.find(m => m.id === id).kind, id };
-    });
+    }), 0);
     // All nodes share one atlas/material. Standard alphaTest+map makes the automatic cut-out shadows.
     const mat = objects.values().next().value.material;
     mat.alphaTest = .45; mat.side = THREE.DoubleSide; mat.roughness = .84; mat.metalness = 0;
@@ -60,7 +64,7 @@ export class YardLayer {
     fetch(`${this.dataUrl}yards/${g.file}`).then(r => {
       if (!r.ok) throw Error('Yard group unavailable');
       return new Response(r.body.pipeThrough(new DecompressionStream('deflate'))).json();
-    }).then(d => { state.data = d.cells; })
+    }).then(d => { state.data = d.cells; this._dirty = true; })
       .catch(e => { state.error = true; console.warn('Yards:', e.message); });
   }
 
@@ -100,6 +104,7 @@ export class YardLayer {
       // Bounding sphere encompasses the whole cell; do not recalculate it from the changing compacted count.
       mesh.computeBoundingSphere = () => {};
       mesh.visible = false;
+      applyShadowFlags(mesh);
       group.add(mesh); parts.push({ mesh, rows, matrices, heights, model, range2: (model.kind === 'weed' ? WEED_RANGE : RANGE) ** 2 });
     }
     // Front boundaries before optional vegetation. Stable type order prevents random omissions (sorted once).
@@ -122,6 +127,9 @@ export class YardLayer {
       return;
     }
     this.group.visible = true; this.tick++;
+    camera.getWorldDirection(this._dir);
+    if (!this._dirty && p.distanceToSquared(this._lastCam) < 1.0 && this._dir.dot(this._lastDir) > 0.999) return;
+    this._lastCam.copy(p); this._lastDir.copy(this._dir); this._dirty = false;
     this.vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.vp);
     // Select nearest cells, not every record in the loaded 27 km group. Only lazy-build relevant cells.
     const choices = new Map(), r = RANGE;
@@ -152,7 +160,7 @@ export class YardLayer {
         this.group.remove(cell.group); cell.parts.forEach(pt => pt.mesh.dispose()); this.cells.delete(choice.key); cell = null;
       }
       if (!cell) {
-        if (built >= 2 || (built > 0 && performance.now() >= deadline)) continue;
+        if (built >= 2 || (built > 0 && performance.now() >= deadline)) { this._dirty = true; continue; }
         cell = this.build(choice.key, choice.rows);
         built++;
       }

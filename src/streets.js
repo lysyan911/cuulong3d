@@ -12,6 +12,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
+import { streetAvenuePlan, streetTreeScale } from './street-trees.js';
+import { treeExcluded } from './tree-exclusions.js';
 
 const SHOW_R = 900;
 // people and vehicles are off for now (owner, 2026-10-07): placeholder models, weight without purpose until detailed
@@ -287,6 +289,8 @@ export class StreetFurniture {
       const k0 = Math.round(R.P[0][0] * 3.1) * 7919 + Math.round(R.P[0][1] * 2.3);
       const h = (i, j) => hashOf(k0 + i * 131, j);
       const main = R.cl <= 4, wide = R.sh >= 2, Md = R.median, sides = Md ? [-1] : [-1, 1];  // (dual: no sidewalk on the left)
+      const ave = streetAvenuePlan(R, h(60, 1));
+      const spIdx = (name) => this.trees?.speciesIndex?.[name] ?? TREE_SPECIES;
       oneway = R.oneway;
       // power poles on one side, cables between them (country roads: on the shoulder, further apart)
       const ps = Md ? -1 : h(1, 1) < 0.5 ? 1 : -1, sp = R.rural ? 42 + h(1, 2) * 10 : 34 + h(1, 2) * 8;
@@ -345,41 +349,61 @@ export class StreetFurniture {
       // wide medians (a park between the carriageways): a row of trees along each side, by each carriageway
       if (Md && Md.med >= 3) {
         const inR = (s) => Md.ranges.some(([a, b]) => s > a + 3 && s < b - 3), mo = R.hw + 1.6;
-        for (let s = 5 + h(50, 1) * 5, j = 0; s < L - 3; s += 9 + h(51, j) * 4, j++) {
+        for (let s = 5 + h(50, 1) * 5, j = 0; s < L - 3; s += 10 + h(51, j) * 4, j++) {
           if (!inR(s)) continue;
           const q = at(R, s), x = q.x + q.nx * mo, yN = q.yN + q.ny * mo;
-          trees.push([x, q.ry + MEDIAN_H - 0.1, -yN, h(52, j) * 6.283, R.palms ? 1.2 + h(53, j) * 0.25 : 0.3 + h(53, j) * 0.15, 0.9 + h(54, j) * 0.2, h(55, j), R.palms ? ARECA : TREE_SPECIES]);
+          const spName = R.palms ? 'areca' : ave.primary;
+          const sc = R.palms ? 1.05 + h(53, j) * 0.2 : streetTreeScale(spName, true, h(53, j)) * 0.92;
+          trees.push([x, q.ry + MEDIAN_H - 0.1, -yN, h(52, j) * 6.283, sc, 0.9 + h(54, j) * 0.2, h(55, j), spIdx(spName)]);
         }
       }
-      if (R.noPoles || (R.rural && h(1, 4) < 0.25)) continue;                  // some country roads have no power line
-      let prevTop = null;
-      for (let s = 5 + h(1, 3) * 8; s < L - 4; s += sp) {
-        const q = at(R, s), m = place(q, R.hw + (R.rural ? R.sh * 0.7 : 0.45), ps, 0, 1);
-        M.pole.push(m);
-        const top = [-0.75, 0, 0.75].map((dx) => new THREE.Vector3(dx, 8.45, 0).applyMatrix4(m));
-        // telecom: a dense bundle in towns (fibre, TV, phone cables of several companies), a few in the country
-        const nTel = R.rural ? 3 : 9;
-        const tel = Array.from({ length: nTel }, (_, j) => new THREE.Vector3(-0.25 + (j % 3) * 0.25, 5.7 + Math.floor(j / 3) * 0.28, 0).applyMatrix4(m));
-        const ends = [...top, ...tel];
-        if (prevTop) ends.forEach((e, j) => sag(wire, prevTop[j], e, j < 3 ? 0.35 : 0.55 + 0.6 * hashOf(k0 + j, Math.round(s)), j < 3 ? 8 : 5));
-        prevTop = ends;
-        // service drops from the pole to the houses (towns): along this side, now and then across the street
-        if (!R.rural) for (let d = 0; d < 1 + Math.floor(h(48, Math.round(s)) * 3); d++) {
-          const r = h(49, Math.round(s) * 7 + d), across = !Md && r < 0.25;
-          const q2 = at(R, Math.min(Math.max(s + (r - 0.5) * 18, 0), L)), off = R.hw + R.sh + 0.2, side = across ? -ps : ps;
-          const end = new THREE.Vector3(q2.x + q2.nx * off * side, q2.y + 4.3 + r * 1.2, -(q2.yN + q2.ny * off * side));
-          sag(wire, tel[d % nTel], end, across ? 0.5 : 0.25, across ? 5 : 3);
+      if (!(R.noPoles || (R.rural && h(1, 4) < 0.25))) {                  // some country roads have no power line
+        let prevTop = null;
+        for (let s = 5 + h(1, 3) * 8; s < L - 4; s += sp) {
+          const q = at(R, s), m = place(q, R.hw + (R.rural ? R.sh * 0.7 : 0.45), ps, 0, 1);
+          M.pole.push(m);
+          const top = [-0.75, 0, 0.75].map((dx) => new THREE.Vector3(dx, 8.45, 0).applyMatrix4(m));
+          // telecom: a dense bundle in towns (fibre, TV, phone cables of several companies), a few in the country
+          const nTel = R.rural ? 3 : 9;
+          const tel = Array.from({ length: nTel }, (_, j) => new THREE.Vector3(-0.25 + (j % 3) * 0.25, 5.7 + Math.floor(j / 3) * 0.28, 0).applyMatrix4(m));
+          const ends = [...top, ...tel];
+          if (prevTop) ends.forEach((e, j) => sag(wire, prevTop[j], e, j < 3 ? 0.35 : 0.55 + 0.6 * hashOf(k0 + j, Math.round(s)), j < 3 ? 8 : 5));
+          prevTop = ends;
+          // service drops from the pole to the houses (towns): along this side, now and then across the street
+          if (!R.rural) for (let d = 0; d < 1 + Math.floor(h(48, Math.round(s)) * 3); d++) {
+            const r = h(49, Math.round(s) * 7 + d), across = !Md && r < 0.25;
+            const q2 = at(R, Math.min(Math.max(s + (r - 0.5) * 18, 0), L)), off = R.hw + R.sh + 0.2, side = across ? -ps : ps;
+            const end = new THREE.Vector3(q2.x + q2.nx * off * side, q2.y + 4.3 + r * 1.2, -(q2.yN + q2.ny * off * side));
+            sag(wire, tel[d % nTel], end, across ? 0.5 : 0.25, across ? 5 : 3);
+          }
         }
       }
-      if (R.rural) continue;
+      // sparse roadside trees along rural village & Bảy Núi country roads (cau/dừa/xoài in delta, thốt nốt in Bảy Núi)
+      if (R.rural) {
+        if (R.cl >= 3 && R.cl <= 6 && this.trees) {
+          const surf = this.trees.terrain?.surface, wet = this.trees.terrain?.wetland;
+          for (const sd of sides) for (let s = 12 + h(61, sd + 2) * 18, j = 0; s < L - 10; s += 26 + h(62, j * 3 + sd + 2) * 18, j++) {
+            if (h(63, j * 5 + sd + 2) > 0.44 || nearJ(s)) continue;
+            const q = at(R, s), off = R.hw + R.sh + 0.9;
+            const x = q.x + q.nx * off * sd, yN = q.yN + q.ny * off * sd;
+            if ((surf && surf.waterAt(x, yN) > 0.25) || (wet && wet.floodAt(x, yN) > 0.3)) continue;
+            if (this.trees.treeExclusions?.length && treeExcluded(this.trees.treeExclusions, x, yN)) continue;
+            const spName = h(64, j * 7 + sd + 2) < ave.altChance ? ave.alt : ave.primary;
+            const sc = streetTreeScale(spName, false, h(65, j * 3 + sd + 2));
+            trees.push([x, q.y - 0.2, -yN, h(66, j) * 6.283, sc, 0.86 + h(67, j) * 0.28, h(68, j), spIdx(spName)]);
+          }
+        }
+        continue;
+      }
       // street lamps on main roads, on the other side
       if (main && !Md) for (let s = 12 + h(2, 1) * 10; s < L - 4; s += 30) M.lamp.push(place(at(R, s), R.hw + 0.35, -ps));
-      // street trees along the outer edge of wide sidewalks
-      if (wide) for (const sd of sides) for (let s = 6 + h(3, sd + 2) * 6, j = 0; s < L - 4; s += 9 + h(3, j) * 7, j++) {
-        if (h(4, j * 3 + sd + 2) < (main ? 0.2 : 0.65)) continue;              // lanes: only a few trees
+      // street trees along the outer edge of wide sidewalks (species assigned by district, street & road class)
+      if (wide) for (const sd of sides) for (let s = 6 + h(3, sd + 2) * 6, j = 0; s < L - 4; s += (ave.primary === 'sao' ? 11 : 9.5) + h(3, j) * 6.5, j++) {
+        if (h(4, j * 3 + sd + 2) < (main ? 0.22 : 0.62)) continue;              // lanes: only a few trees
         const q = at(R, s), x = q.x + q.nx * (R.hw + R.sh - 0.8) * sd, yN = q.yN + q.ny * (R.hw + R.sh - 0.8) * sd;
-        trees.push(R.palms ? [x, q.y - 0.2, -yN, h(5, j) * 6.283, 1.15 + h(6, j) * 0.25, 0.9 + h(7, j) * 0.2, h(8, j), ARECA]   // palm avenue
-                           : [x, q.y - 0.2, -yN, h(5, j) * 6.283, (main ? 0.32 : 0.24) + h(6, j) * 0.14, 0.85 + h(7, j) * 0.3, h(8, j), TREE_SPECIES]);
+        const spName = R.palms ? 'areca' : (h(69, j * 5 + sd + 2) < ave.altChance ? ave.alt : ave.primary);
+        const sc = R.palms ? 1.0 + h(6, j) * 0.22 : streetTreeScale(spName, main, h(6, j));
+        trees.push([x, q.y - 0.2, -yN, h(5, j) * 6.283, sc, 0.85 + h(7, j) * 0.3, h(8, j), spIdx(spName)]);
       }
       // parked motorbikes in front of shops (nose to the kerb), in rows
       if (PEOPLE_AND_VEHICLES && R.sh >= 1.2) for (const sd of sides) for (let s = 4 + h(9, sd + 2) * 10, j = 0; s < L - 4; s += 18 + h(10, j) * 20, j++) {
@@ -478,7 +502,17 @@ export class StreetFurniture {
       const c = cg.userData.cell.center;
       const d = Math.hypot(c.x - p.x, c.z - p.z, Math.max(p.y - c.y, 0));
       cg.visible = d < maxR;
-      if (cg.visible) for (const sg of cg.userData.subs) sg.visible = d < sg.userData.range + CELL * 0.7;
+      if (cg.visible) {
+        for (const sg of cg.userData.subs) sg.visible = d < sg.userData.range + CELL * 0.7;
+        const cast = d < 240;
+        if (cg.userData.castShadow !== cast) {
+          cg.userData.castShadow = cast;
+          for (let i = 0; i < cg.children.length; i++) {
+            const o = cg.children[i];
+            if (o.isMesh && o.userData.dynamicShadow) o.castShadow = cast;
+          }
+        }
+      }
     }
   }
 

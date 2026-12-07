@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "atlas": "market-riverside-atlas.jpg",
+  "bundle": "markets.glb",
+  "models": [
+    {
+      "id": "stall-fruit",
+      "triangles": 208
+    },
+    {
+      "id": "stall-fish",
+      "triangles": 174
+    },
+    {
+      "id": "stall-mam",
+      "triangles": 251
+    },
+    {
+      "id": "umbrella-produce",
+      "triangles": 140
+    },
+    {
+      "id": "market-awning",
+      "triangles": 136
+    },
+    {
+      "id": "crates-baskets",
+      "triangles": 71
+    }
+  ]
+}

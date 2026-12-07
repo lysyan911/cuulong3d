@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {fieldStage,fieldPatch,blockLayout,FIELD} from './surface.js';
 import {patchCloudShadow,cloudUniforms} from './render/atmosphere.js';
-import {loadImageBitmapTexture,queueTextureUploads} from './render/prepare.js';
+import {warm} from './render/warmup.js';
+import {loadImageBitmapTexture,queueTextureUploads,queueCpuJob,fetchBuffer} from './render/prepare.js';
 import {FaunaEffects} from './fauna-effects.js';
 // Field stage on the CPU (surface.js twin of the terrain shader). It can differ from the GPU by ~0.009, so animals
 // keep a margin from the stage boundaries instead of reading the GPU back (a synchronous readback costs 10-20 ms,
@@ -72,9 +73,10 @@ export class FaunaLayer {
     const url=file=>this.assetBase+file+(this.preview?'?review='+this.cacheToken:'');
     const [index,kit]=await Promise.all([this.preview?Promise.resolve(null):this.loadIndex(),fetch(url('kit.json')).then(r=>r.json())]);this.kit=kit;if(!this.preview)this.fieldClassifier=CPU_FIELDS;const loader=new GLTFLoader();
     if(kit.atlas){this.atlas=await loadImageBitmapTexture(url(kit.atlas.file),{flipY:false,colorSpace:THREE.SRGBColorSpace,anisotropy:2});await queueTextureUploads([this.atlas],1);}
-    // Sequential species, parallel mesh/VAT fetch within a species: bounded peak loading memory.
+    // Sequential species, parallel mesh/VAT fetch within a species: bounded peak loading memory and paced CPU/GPU prep.
     for(const a of kit.assets){
-      const [gltf,pos,norm]=await Promise.all([loader.loadAsync(url(a.file)),vat('',url(a.position),a.width,a.height),vat('',url(a.normal),a.width,a.height)]);
+      const [buf,pos,norm]=await Promise.all([fetchBuffer(url(a.file),0),vat('',url(a.position),a.width,a.height),vat('',url(a.normal),a.width,a.height)]);
+      const gltf=await queueCpuJob(()=>new Promise((res,rej)=>loader.parse(buf,'',res,rej)),0);
       let src;gltf.scene.traverse(o=>{if(o.isMesh)src=o;});const geometry=src.geometry,uv=geometry.getAttribute('uv1');
       if(!uv)throw Error('Fauna VAT vertex ids missing');geometry.setAttribute('aVat',new THREE.Float32BufferAttribute(Array.from({length:uv.count},(_,i)=>uv.getX(i)),1));
       const capacity=this.mobile?Math.max(1,Math.floor((CAPS[a.id]||8)/6)):(CAPS[a.id]||8);
@@ -82,22 +84,27 @@ export class FaunaLayer {
       const uniforms={uFaunaPosition:{value:pos},uFaunaNormal:{value:norm},uFaunaSize:{value:new THREE.Vector2(a.width,a.height)},uFaunaTime:this.clock};
       const mat=new THREE.MeshStandardMaterial({map:this.atlas||null,vertexColors:true,roughness:.88,side:THREE.DoubleSide});patch(mat,uniforms);
       const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});patch(depth,uniforms,false);mat.userData.depthMaterial=depth;
-      const mesh=new THREE.InstancedMesh(geometry,mat,capacity);mesh.name='fauna-'+a.id+'-'+a.lod;mesh.count=0;mesh.frustumCulled=false;
+      const mesh=new THREE.InstancedMesh(geometry,mat,capacity);mesh.name='fauna-'+a.id+'-'+a.lod;mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;
       mesh.userData.noShadow=a.lod>0||FISH.has(a.id)||TINY.has(a.id);mesh.userData.noReflect=true;mesh.userData.fauna=true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);for(let i=0;i<capacity;i++)mesh.setColorAt(i,this.colour.set(0xffffff));
       mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);this.group.add(mesh);
+      await queueTextureUploads([pos,norm],0);
       const pool={a,mesh,clips,capacity,pos,norm,depth,count:0};this.pools.push(pool);this.lookup.set(a.id+'-'+a.lod,pool);this.stats.vatBytes+=a.width*a.height*16;if(src.material.map)src.material.map.dispose();src.material.dispose();
       if(this.dead){this.dispose();return;}
     }
-    const g=await loader.loadAsync(url('herder-pen.glb'));let src;g.scene.traverse(o=>{if(o.isMesh)src=o;});
-    this.support=new THREE.InstancedMesh(src.geometry,shaded(src.material),4);this.support.name='fauna-pen';this.support.count=0;this.support.frustumCulled=false;this.support.userData.noShadow=true;this.support.userData.noReflect=true;this.support.userData.fauna=true;this.group.add(this.support);
+    const penBuf=await fetchBuffer(url('herder-pen.glb'),0);
+    const g=await queueCpuJob(()=>new Promise((res,rej)=>loader.parse(penBuf,'',res,rej)),0,{heavy:true});let src;g.scene.traverse(o=>{if(o.isMesh)src=o;});
+    this.support=new THREE.InstancedMesh(src.geometry,shaded(src.material),4);this.support.name='fauna-pen';this.support.count=0;this.support.visible=false;this.support.frustumCulled=false;this.support.userData.noShadow=true;this.support.userData.noReflect=true;this.support.userData.fauna=true;this.group.add(this.support);
     // Canal perches and tether stakes share a single tiny wood batch.
     this.posts=new THREE.InstancedMesh(new THREE.CylinderGeometry(.022,.03,1,5),shaded(new THREE.MeshStandardMaterial({color:0x655238,roughness:1})),40);
-    this.posts.geometry.translate(0,.5,0);this.posts.frustumCulled=false;this.posts.count=0;this.posts.userData.fauna=true;this.posts.userData.noReflect=true;this.group.add(this.posts);
+    this.posts.geometry.translate(0,.5,0);this.posts.frustumCulled=false;this.posts.count=0;this.posts.visible=false;this.posts.userData.fauna=true;this.posts.userData.noReflect=true;this.group.add(this.posts);
     this.ropeArray=new Float32Array(24*5*6);const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.BufferAttribute(this.ropeArray,3).setUsage(THREE.DynamicDrawUsage));
-    this.ropes=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0x887049}));this.ropes.frustumCulled=false;this.ropes.userData.noShadow=true;this.ropes.userData.noReflect=true;this.group.add(this.ropes);
+    this.ropes=new THREE.LineSegments(rg,new THREE.LineBasicMaterial({color:0x887049}));this.ropes.frustumCulled=false;this.ropes.visible=false;this.ropes.userData.noShadow=true;this.ropes.userData.noReflect=true;this.group.add(this.ropes);
     this.traps=new THREE.InstancedMesh(new THREE.CylinderGeometry(.23,.16,.7,10,3,true),shaded(new THREE.MeshStandardMaterial({color:0x9f8755,wireframe:true})),6);
-    this.traps.geometry.rotateZ(Math.PI/2);this.traps.frustumCulled=false;this.traps.userData.noShadow=true;this.traps.userData.fauna=true;this.traps.userData.noReflect=true;this.group.add(this.traps);
+    this.traps.geometry.rotateZ(Math.PI/2);this.traps.frustumCulled=false;this.traps.count=0;this.traps.visible=false;this.traps.userData.noShadow=true;this.traps.userData.fauna=true;this.traps.userData.noReflect=true;this.group.add(this.traps);
+    if(this.dead){this.dispose();return;}
+    // Warm all VAT + static prop shaders asynchronously BEFORE enabling fauna.update() visibility.
+    await warm(this.group,{batchSize:1,priority:0});
     if(this.dead){this.dispose();return;}this.ready=true;
     if(this.preview)return;
     const key=Math.floor(index.pilot.x/index.cell_m)+'_'+Math.floor(index.pilot.north/index.cell_m);await this.loadTile(this.tileIndex.get(key));

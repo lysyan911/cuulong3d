@@ -4,8 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { hash, nearestPath } from './wetland-map.js';
 import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
-import { warm } from './render/warmup.js';
-import { queueTextureUploads } from './render/prepare.js';
+import { queueTextureUploads, queueCpuJob, fetchBuffer } from './render/prepare.js';
 
 const NEAR=110,MID=650,PLANTS=125;
 const MAX_CANAL_TRIANGLES=295000,MAX_AIR_TRIANGLES=1100000;
@@ -45,13 +44,18 @@ export class TraSuForest {
     this.pools=new Map();this.models=new Map();this.last=new THREE.Vector3(Infinity,0,0);this.lastDirection=new THREE.Vector3();
     this.frustum=new THREE.Frustum();this.matrix=new THREE.Matrix4();this.sphere=new THREE.Sphere();
   }
-  async load() {
-    const [gltf,kit]=await Promise.all([new GLTFLoader().loadAsync('models/trasu-forest/forest.glb'),fetch('models/trasu-forest/kit.json').then(r=>r.json())]);
-    this.kit=kit;gltf.scene.traverse(o=>{if(o.isMesh)this.models.set(o.name,o.geometry);});
+  async load(forestBuf = null, kit = null) {
+    const loader=new GLTFLoader();
+    const [buf,kitData]=await Promise.all([
+      forestBuf || fetchBuffer('models/trasu-forest/forest.glb',4),
+      kit || fetch('models/trasu-forest/kit.json').then(r=>r.json()),
+    ]);
+    const gltf=await queueCpuJob(()=>new Promise((res,rej)=>loader.parse(buf,'models/trasu-forest/',res,rej)),3,{heavy:true});
+    this.kit=kitData;gltf.scene.traverse(o=>{if(o.isMesh)this.models.set(o.name,o.geometry);});
     const first=gltf.scene.children.find(o=>o.isMesh);this.material=forestMaterial(first.material.map,this.layer.shared.uTime);
     this.material.map.anisotropy=4;
-    await queueTextureUploads([this.material.map], 2);
-    for(const m of kit.models) {
+    await queueTextureUploads([this.material.map], 3);
+    for(const m of this.kit.models) {
       const far=['mid','far','bird-far'].includes(m.kind),capacity=m.kind==='near'?800:m.kind==='mid'?14000:m.kind==='far'?60000:3000;
       const mesh=new THREE.InstancedMesh(this.models.get(m.id),this.material,capacity);mesh.name=m.id;mesh.count=0;mesh.visible=false;
       mesh.setColorAt(0,color.setRGB(1,1,1));     // allocate instanceColor before warm() so USE_INSTANCING_COLOR compiles upfront
@@ -62,11 +66,12 @@ export class TraSuForest {
     }
     this.trees=await this.map.generateTreesAsync(this.layer.mobile?15:11);this.layer.records=this.trees;
     this.treeBins=new Map();
-    for(const p of this.trees) {
-      const key=`${Math.floor(p.x/80)},${Math.floor(p.z/80)}`;if(!this.treeBins.has(key))this.treeBins.set(key,[]);this.treeBins.get(key).push(p);
+    let binT=performance.now();
+    for(let i=0;i<this.trees.length;i++) {
+      if((i&4095)===4095 && performance.now()-binT>3){await new Promise(res=>setTimeout(res,0));binT=performance.now();}
+      const p=this.trees[i],key=`${Math.floor(p.x/80)},${Math.floor(p.z/80)}`;if(!this.treeBins.has(key))this.treeBins.set(key,[]);this.treeBins.get(key).push(p);
     }
     await this.makeEcology();
-    await warm(this.layer.content);
     const perch=this.birds.filter(p=>p.id==='egret-perched' && Math.hypot(p.x+240,p.z-210)<70).sort((a,b)=>b.y-a.y)[0];
     if(perch) {
       const v=this.layer.views.trasuBirds,c=this.map.centre;
@@ -74,7 +79,6 @@ export class TraSuForest {
       v.pos.set(c[0]+perch.x+5,perch.y+3.5,c[1]+perch.z+7);
     }
     this.ready=true;
-    if(this.layer.lastCamera)this.update(this.layer.lastCamera);
   }
   async makeEcology() {
     this.birds=[];this.plants=[];
@@ -82,7 +86,7 @@ export class TraSuForest {
     const nearMeta=this.kit.models.filter(m=>m.kind==='near');
     let sliceT=performance.now();
     for(let i=0;i<this.trees.length;i++) {
-      if((i&1023)===1023 && performance.now()-sliceT>6){await new Promise(res=>setTimeout(res,0));sliceT=performance.now();}
+      if((i&511)===511 && performance.now()-sliceT>3){await new Promise(res=>setTimeout(res,0));sliceT=performance.now();}
       const p=this.trees[i],colony=Math.hypot(p.x+240,p.z-210)<95;
       if(p.form && hash(i,90)<(colony?.20:.026)) {
         const perch=nearMeta[p.form].perches[i%2],c=Math.cos(p.angle),s=Math.sin(p.angle);

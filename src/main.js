@@ -18,8 +18,12 @@ import { StreetFurniture } from './streets.js';
 import { YardLayer } from './yards.js';
 import { FaunaLayer } from './fauna.js';
 import { BuildingKit } from './kit.js';
-import { setWarmContext, warm, warmCatalog, warmBuildingKit, resetWarmCache } from './render/warmup.js';
-import { setPrepareRenderer, tickPrepare, isPrepareIdle } from './render/prepare.js';
+import { InteriorsLayer } from './interiors.js';
+import { VillageGardensLayer } from './village-gardens.js';
+import { MarketStreetsLayer } from './market-streets.js';
+import { RiversideFrontsLayer } from './riverside-fronts.js';
+import { setWarmContext, setWarmFlying, warm, warmCatalog, warmBuildingKit, resetWarmCache } from './render/warmup.js';
+import { setPrepareRenderer, setBackgroundFetchesEnabled, queueTextureUploads, tickPrepare, isPrepareIdle } from './render/prepare.js';
 import { OcclusionCuller } from './render/occlusion.js';
 import { PropsLayer } from './props.js';
 import { RoadFurnitureLayer } from './road-furniture.js';
@@ -242,12 +246,21 @@ async function main() {
   props.placeLayers.push(roadFurniture, mekongPlaces, canalAccess);
   const yards = new YardLayer(meta, terrain, { dataUrl: DATA, mobile: MOBILE });
   buildings.group.add(yards.group);           // follows the Buildings layer switch
+  const villageGardens = new VillageGardensLayer(meta, terrain, buildings, trees, grass, { mobile: MOBILE, heroes: heroData.heroes });
+  scene.add(villageGardens.group);
+  const marketStreets = new MarketStreetsLayer(meta, terrain, buildings, roads3d, trees, { mobile: MOBILE });
+  scene.add(marketStreets.group);
+  const riversideFronts = new RiversideFrontsLayer(meta, terrain, buildings, roads3d, trees, { mobile: MOBILE });
+  scene.add(riversideFronts.group);
+  const interiors = new InteriorsLayer(buildings, { maxActive: LOW_TIER ? 6 : 12 });
+  interiors.props = props;
+  buildings.group.add(interiors.group);
   const fauna = new FaunaLayer(terrain, { mobile: MOBILE, streets, renderer });
   scene.add(fauna.group);
   await fauna.loadIndex().catch(() => {});
   Object.assign(layers, { sites: overlays.layers.sites, route: overlays.layers.route, rings: overlays.layers.rings,
                           labels: overlays.layers.labels, villages: overlays.layers.villages, roads: [roads.group, streets.group, roadPlaces],
-                          buildings: [buildings.group, props.group], boats: [props.boatGroup, waterLife.group], trees: [trees.group, grass.group], landmarks: lm,
+                          buildings: [buildings.group, props.group, marketStreets.group, riversideFronts.group], boats: [props.boatGroup, waterLife.group], trees: [trees.group, grass.group, villageGardens.group], landmarks: lm,
                           boundaries: overlays.layers.boundaries, paddies: paddies.group, fauna: fauna.group });
 
   // ---------------------------------------------------------------- camera views
@@ -273,6 +286,22 @@ async function main() {
   const at = (x, z, dx, dh, dz, lift = 8) => { const g = terrain.heightAt(x, -z) * ex; return { target: V(x, g + lift, z), pos: V(x + dx, g + dh, z + dz) }; };
   views.lxCathedral = at(28946, 20810, 70, 60, 95, 14);
   views.agu = at(28032, 21988, 420, 260, 380, 10);
+  // Enterable An Giang house interior views (resolved live from loaded real footprints so they stay aligned after any data rebuild)
+  const intView = (hx, hyN, theta, zCam, hCam, zTgt, hTgt, pinType) => {
+    interiors.pinHouse(hx, hyN, pinType);
+    const g = terrain.heightAt(hx, hyN) * ex, c = Math.cos(theta), s = Math.sin(theta);
+    return {
+      pos: V(hx + c * zCam, g + hCam, -hyN - s * zCam),
+      target: V(hx + c * zTgt, g + hTgt, -hyN - s * zTgt),
+      eyeLevel: true, closeUp: true, eyeHeight: hCam, fov: 58, interior: true,
+    };
+  };
+  views['interior-lx-shophouse'] = interiors.buildPostcardView(28371.7, -19848.4, 0, 'interior-shophouse', [4.2, 5.8], [10.0, 15.0], [6.0, 8.6], 0.42, 1.65, -0.20, 1.45, intView(28311.5, -19993.0, 0.6627, 5.4, 1.65, -2.2, 1.45, 'interior-shophouse'));
+  views['interior-lx-bedroom']   = interiors.buildPostcardView(28371.7, -19848.4, 0, 'interior-shophouse', [4.2, 5.8], [10.0, 15.0], [6.0, 8.6], 0.50, 4.95,  0.04, 4.45, intView(28311.5, -19993.0, 0.6627, 6.7, 4.95,  0.5, 4.45, 'interior-shophouse'));
+  views['interior-rural-house']  = interiors.buildPostcardView(23472.8, -13960.7, 2, 'interior-rural-3gian', [6.5, 11.0], [8.5, 13.5], [2.4, 4.5], 0.38, 1.85, -0.22, 1.55, intView(23382.5, -13953.5, 1.2272, 4.6, 1.85, -2.0, 1.55, 'interior-rural-3gian'));
+  views['interior-canal-stilt']  = interiors.buildPostcardView(-5885.0,  15437.1, 4, 'interior-canal-stilt', [4.8, 8.5], [8.5, 14.5], [2.0, 4.2], 0.40, 3.40, -0.22, 3.05, intView(-5775.5,  15600.5, 2.2580, 5.1, 3.40, -2.2, 3.05, 'interior-canal-stilt'));
+  views['interior-khmer-house']  = interiors.buildPostcardView(-18920.0, -16420.0, 5, 'interior-khmer', [5.0, 8.8], [8.0, 14.5], [2.0, 4.2], 0.42, 3.85, -0.20, 3.30, intView(-19147.5, -16261.5, 1.6690, 3.6, 3.85, -1.8, 3.30, 'interior-khmer'));
+  views['interior-cd-cafe']      = interiors.buildPostcardView(-6372.0,  15432.5, 0, 'interior-market-cafe', [4.5, 6.8], [8.5, 14.5], [6.0, 11.5], 0.42, 1.65, -0.22, 1.35, intView(-6372.0,  15432.5, 1.5708, 4.3, 1.65, -2.2, 1.35, 'interior-market-cafe'));
   // Tourist postcard poses use the source Blender entrance basis (X right, Y back, Z up).
   for (const L of heroData.heroes) if (L.asset?.tourist && L.postcard) {
     const g = (L.groundLevel ?? terrain.heightAt(L.x, L.y)) * ex, t = L.front;
@@ -303,7 +332,7 @@ async function main() {
   if (trasu) {
     Object.assign(views, trasu.views);
     layers.trasu = trasu.group;
-    layers.trees = [trees.group, trasu.treeGroup, placedTrees];
+    layers.trees = [trees.group, trasu.treeGroup, placedTrees, grass.group, villageGardens.group];
     layers.boats = [props.boatGroup, trasu.boatGroup];
     layers.landmarks = [lm, trasu.boardwalk];
   }
@@ -333,6 +362,10 @@ async function main() {
     // Prefetch destination landmarks, place layers, boats, near houses, 10 m terrain detail & grass bitmaps ahead of arrival.
     props.prefetch(v.pos, 3);
     buildings.prefetch(v.pos);
+    if (v.interior) {
+      if (!interiors.ready) interiors.load(2);
+      interiors.lastScanPos.set(Infinity, Infinity, Infinity);
+    }
     terrain.prefetch(v.pos);
     grass.prefetch(v.pos);
     // Start Trà Sư forest generation as soon as a flight targets near it so the canopy is ready before arrival.
@@ -414,7 +447,11 @@ async function main() {
   pipeline.render();
   await new Promise((r) => requestAnimationFrame(r));
   ui.loading('ready', 1);
-  // Start close-up asset network loads during overview (their warm() runs at priority: 0 so active arrivals jump ahead).
+  setBackgroundFetchesEnabled(true);
+  // Pre-upload tree atlas + near-house photo/sign textures 1/frame during overview so the first close-up flight has 0 upload burst.
+  queueTextureUploads([trees.matNear?.map, ...buildings.nearTextures].filter(Boolean), 2);
+  // Start close-up background loaders (all route through priority-0 fetchBuffer / queueCpuJob / queueTextureUploads so active flights jump ahead).
+  if (!MOBILE) loadGround().catch((e) => console.warn('Ground photos unavailable:', e.message));
   roadFurniture.load().catch(e => console.warn('Places assets unavailable:', e.message));
   canalAccess.load().catch(e => console.warn('Places assets unavailable:', e.message));
   mekongPlaces.load().then(() => {
@@ -425,13 +462,18 @@ async function main() {
     }
   }).catch(e => console.warn('Places assets unavailable:', e.message));
   yards.load().catch(e => console.warn('Yards unavailable:', e.message));
-  fauna.load().then(() => warm(fauna.group, { batchSize: 1, priority: 0 })).catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });
-  // Warm core close-up shaders at 1/frame during overview so fullTerrainPromise finishes uncontested and nui-sam has 0 newProgs.
+  fauna.load().catch(e => { fauna.dispose(); console.warn('Fauna unavailable:', e.message); });
+  // Wait for fullTerrainPromise FIRST so ANGLE compiles the full terrain shader uncontested during overview
+  // (never leaving nui-cam on patchBootTerrain), then warm close-up layers & load interiors.
   (async () => {
+    await fullTerrainPromise;
+    villageGardens.load(1).catch(e => console.warn('Village gardens unavailable:', e.message));
+    marketStreets.load(1).catch(e => console.warn('Market streets unavailable:', e.message));
+    riversideFronts.load(2).catch(e => console.warn('Riverside fronts unavailable:', e.message));
     if (buildingKit.ready) await warmBuildingKit(buildingKit);
     await warm(scene, { batchSize: 1, priority: 1 });
     await warmCatalog({ terrain, trees, buildings, roads3d, streets, paddies });
-    await fullTerrainPromise;
+    interiors.load(0).catch(e => console.warn('Interiors unavailable:', e.message));
   })();
   const readyAt = performance.now();
   trackReady(MOBILE, readyAt);
@@ -462,7 +504,6 @@ async function main() {
       if (now - fpsStart > 30000) { trackFps(fpsFrames * 1000 / (now - fpsStart), pipeline.mode); fpsFrames = -1; }
     }
   };
-  if (!MOBILE) loadGround().catch((e) => console.warn('Ground photos unavailable:', e.message));
   // left out of the water reflection: the sky (the shader reflects it), flat lines/labels, detailed hero models
   REFLECT_ALWAYS.add('bung-lake-life');   // (models inside props that still mirror in the water: Búng Bình Thiên rafts, poles, boats)
   REFLECT_ALWAYS.add('da-phuoc-stilt-houses');   // (Đa Phước's Cham stilt houses on the river bank)
@@ -474,9 +515,10 @@ async function main() {
   REFLECT_ALWAYS.add('final-tuc-dup');   // (Tức Dụp's memorial, monument and pond)
   REFLECT_ALWAYS.add('final-nui-sap');   // (Núi Sập's statue, bridges and Zen hall over the quarry lakes)
   REFLECT_ALWAYS.add('final-soai-so');   // (Soài So's dam, palms and Cô Tô over the reservoir)
-  const reflSkip = [sky, ...['roads', 'boundaries', 'route', 'rings', 'sites', 'landmarks', 'props']
+  const reflSkip = [sky, ...['roads', 'boundaries', 'route', 'rings', 'sites', 'landmarks', 'props',
+    'streets', 'road-places', 'grass', 'yards', 'village-gardens', 'market-streets', 'fauna']
     .map((n) => scene.getObjectByName(n)).filter(Boolean)];
-  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, shared, pipeline, shadows, sun, reflection, weather, deviceTier: TIER };  // debugging handle
+  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, interiors, villageGardens, marketStreets, riversideFronts, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, flyTo, shared, pipeline, shadows, sun, reflection, weather, deviceTier: TIER };  // debugging handle
 
   // Optional local QA counter; absent from the normal map UI.
   const stats = new URLSearchParams(location.search).get('stats') === '1' ? document.createElement('output') : null;
@@ -494,13 +536,47 @@ async function main() {
 
   const forestHaze = new THREE.Color(.36, .44, .30);
   let faunaLast = performance.now(), weatherLast = faunaLast, frameIdx = 0;
-  const prevCamPos = camera.position.clone();
+  const prevCamPos = camera.position.clone(), reflFwd = new THREE.Vector3();
+  const hasWaterNearby = (px, pyN, tx, tyN) => {
+    // Always reflect near mapped tourist lakes (Tà Pạ quarry pools, Núi Cấm Thủy Liêm, Núi Sập, Búng Bình Thiên, etc.)
+    const lakes = terrain.lakes;
+    if (lakes?.length) {
+      const pad = 650;
+      for (let i = 0; i < lakes.length; i++) {
+        const b = lakes[i].box;
+        if ((px >= b[0] - pad && px <= b[2] + pad && pyN >= b[1] - pad && pyN <= b[3] + pad)
+            || (tx >= b[0] - pad && tx <= b[2] + pad && tyN >= b[1] - pad && tyN <= b[3] + pad)) return true;
+      }
+    }
+    // Always reflect near REFLECT_ALWAYS place heroes (riverside pagodas/mosques, ponds, quarry lakes, dams)
+    if (REFLECT_ALWAYS.size && heroData?.heroes?.length) {
+      const r2 = 650 * 650;
+      for (let i = 0; i < heroData.heroes.length; i++) {
+        const it = heroData.heroes[i];
+        if (!REFLECT_ALWAYS.has(it.model)) continue;
+        const dx1 = px - it.x, dy1 = pyN - it.y, dx2 = tx - it.x, dy2 = tyN - it.y;
+        if (dx1 * dx1 + dy1 * dy1 < r2 || dx2 * dx2 + dy2 * dy2 < r2) return true;
+      }
+    }
+    if (!surface) return false;
+    if (surface.waterAt(px, pyN) > 0.05 || surface.waterAt(tx, tyN) > 0.05) return true;
+    camera.getWorldDirection(reflFwd);
+    const fx = reflFwd.x, fyN = -reflFwd.z, fl = Math.hypot(fx, fyN) || 1;
+    const ux = fx / fl, uy = fyN / fl, rx = -uy, ry = ux;
+    for (const d of [45, 110, 220, 380]) {
+      if (surface.waterAt(px + ux * d, pyN + uy * d) > 0.05) return true;
+      if (surface.waterAt(px + ux * d + rx * d * 0.45, pyN + uy * d + ry * d * 0.45) > 0.05) return true;
+      if (surface.waterAt(px + ux * d - rx * d * 0.45, pyN + uy * d - ry * d * 0.45) > 0.05) return true;
+    }
+    return false;
+  };
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   renderer.setAnimationLoop((now) => {
     frameIdx++;
     if (stats) sceneTriangles = 0;
     shared.uTime.value = now / 1000;
     const isFlying = !!flight;
+    setWarmFlying(isFlying);
     if (flight) {
       const k = Math.min((now - flight.t0) / flight.ms, 1), e = ease(k);
       camera.position.lerpVectors(flight.p0, flight.p1, e);
@@ -509,8 +585,9 @@ async function main() {
     }
     const inWetland = wetland && wetland.floodAt(camera.position.x, -camera.position.z) > .8;
     const eyePostcard = postcardEye && Math.hypot(camera.position.x - postcardEye.x, camera.position.z - postcardEye.z) < 150;
-    controls.maxPolarAngle = eyePostcard && postcardEye.closeUp ? 1.85 : 1.54;
-    controls.minDistance = eyePostcard && postcardEye.closeUp ? 1.5 : inWetland ? 18 : 25;
+    const nearInt = interiors.isNearInterior(camera.position);
+    controls.maxPolarAngle = (eyePostcard && postcardEye.closeUp) || nearInt ? 1.85 : 1.54;
+    controls.minDistance = (eyePostcard && postcardEye.closeUp) || nearInt ? 1.2 : inWetland ? 18 : 25;
     controls.update();
     // a hidden pane (0 x 0 view) can leave the camera at NaN: put it back on the overview
     if (!Number.isFinite(camera.position.x + camera.position.y + camera.position.z)) {
@@ -533,8 +610,8 @@ async function main() {
     weather.update((now - weatherLast) / 1000, camera); weatherLast = now;   // clouds, rain, wet ground, light (after the fog)
     // stay above the ground (compute ground height under camera once per frame)
     const camGround = terrain.heightAt(camera.position.x, -camera.position.z) * ex;
-    const g = camGround + (inWetland ? 2.4 : eyePostcard ? postcardEye.height : 8);
-    const nearPlane = eyePostcard && postcardEye.closeUp ? .15 : inWetland ? .35 : 5;
+    const g = camGround + (inWetland ? 2.4 : eyePostcard ? postcardEye.height : nearInt ? 1.2 : 8);
+    const nearPlane = (eyePostcard && postcardEye.closeUp) || nearInt ? .15 : inWetland ? .35 : 5;
     if (camera.near !== nearPlane) { camera.near = nearPlane; camera.updateProjectionMatrix(); }
     if (camera.position.y < g) camera.position.y = g;
     // Advance frame-paced GLB parsing & texture uploads (never stack uploads on reflection or shadow frames while flying).
@@ -559,12 +636,16 @@ async function main() {
       }
     }
     buildings.update(camera, fastFly);
+    interiors.update(camera, GLOBALS.uSunDir.value, fastFly);
     roads.update(camera);
     if (!fastFly) roads3d.update(camera);
     props.update(camera, fastFly);
     if (!deferHeavy) {
       waterLife.update(camera);
       yards.update(camera);
+      villageGardens.update(camera, fastFly);
+      marketStreets.update(camera, fastFly);
+      riversideFronts.update(camera, fastFly);
       if (!LOW_TIER || frameIdx % 2 === 0) {
         fauna.update(camera, (now - faunaLast) / 1000);
         faunaLast = now;
@@ -578,9 +659,11 @@ async function main() {
     shadows.update(camera, controls.target, scene, isFlying, frameIdx);
     // Trà Sư: the flooded forest's water mirrors the trunks and boats, also under the canopy
     const overWetland = wetland && wetland.floodAt(controls.target.x, -controls.target.z) > .5 && camera.position.y < wetland.level + 400;
+    const camAlt = camera.position.y - camGround;
     if (overWetland) reflection.update(camera, wetland.level + .025, reflSkip, isFlying, frameIdx);
-    else if (!underCanopy && surface) reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip, isFlying, frameIdx);
-    else GLOBALS.uRefl.value.x = 0;
+    else if (!underCanopy && surface && (camAlt > 140 || hasWaterNearby(camera.position.x, -camera.position.z, controls.target.x, -controls.target.z))) {
+      reflection.update(camera, surface.waterHeight(controls.target.x, -controls.target.z), reflSkip, isFlying, frameIdx);
+    } else GLOBALS.uRefl.value.x = 0;
     occlusion.apply();
     pipeline.render();
     occlusion.query();

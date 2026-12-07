@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
-import { warm } from './render/warmup.js';
-import { loadImageBitmapTexture, queueTextureUploads } from './render/prepare.js';
+import { warm, applyShadowFlags } from './render/warmup.js';
+import { loadImageBitmapTexture, queueTextureUploads, queueCpuJob, fetchBuffer } from './render/prepare.js';
 
 const CELL = 200, RANGE = 450, NEAR = 140, MAX_CALLS = 16, MAX_TRIANGLES = 25000;
 const BASE = 'models/road-furniture/';
@@ -15,6 +15,7 @@ export class RoadFurnitureLayer {
     this.enabled = !mobile; this.ready = false; this.tick = 0;
     this.group = new THREE.Group(); this.group.name = 'road-furniture';
     this.cells = new Map(); this.built = new Map(); this.frustum = new THREE.Frustum(); this.vp = new THREE.Matrix4();
+    this._lastCam = new THREE.Vector3(Infinity, Infinity, Infinity); this._lastDir = new THREE.Vector3(); this._dir = new THREE.Vector3();
     this.stats = { calls: 0, triangles: 0, instances: 0, textureBytes: 0 };
   }
 
@@ -40,17 +41,21 @@ export class RoadFurnitureLayer {
     this.material.customProgramCacheKey = () => 'cuulong-road-furniture-atlas-v1';
     this.models = new Map(); const loader = new GLTFLoader();
     await Promise.all(kit.models.flatMap(model => ['near','far'].map(async lod => {
-      const gltf = await loader.loadAsync(`${BASE}${model[lod].file}`); let object;
-      gltf.scene.updateMatrixWorld(true);
-      gltf.scene.traverse(o => { if (o.isMesh && !object) object = o; });
-      if (!object || !object.geometry.attributes.uv1) throw Error(`Furniture model lacks FaceUV: ${model.id}/${lod}`);
-      const geo = object.geometry.clone().applyMatrix4(object.matrixWorld);
-      geo.setAttribute('rfFaceUv', geo.attributes.uv1.clone()); geo.computeBoundingBox();
-      this.models.set(`${model.id}/${lod}`, { geometry: geo, triangles: (geo.index?.count || geo.attributes.position.count)/3 });
-      // Shared external atlas is the only production texture allocation.
-      gltf.scene.traverse(o => { if (o.isMesh) { const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const mat of mats) { for (const key of ['map','normalMap','roughnessMap','metalnessMap']) mat[key]?.dispose(); mat.dispose(); }
-        o.geometry.dispose(); } });
+      const buf = await fetchBuffer(`${BASE}${model[lod].file}`, 0);
+      const gltf = await queueCpuJob(() => new Promise((res, rej) => loader.parse(buf, BASE, res, rej)), 0);
+      await queueCpuJob(() => {
+        let object;
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse(o => { if (o.isMesh && !object) object = o; });
+        if (!object || !object.geometry.attributes.uv1) throw Error(`Furniture model lacks FaceUV: ${model.id}/${lod}`);
+        const geo = object.geometry.clone().applyMatrix4(object.matrixWorld);
+        geo.setAttribute('rfFaceUv', geo.attributes.uv1.clone()); geo.computeBoundingBox();
+        this.models.set(`${model.id}/${lod}`, { geometry: geo, triangles: (geo.index?.count || geo.attributes.position.count)/3 });
+        // Shared external atlas is the only production texture allocation.
+        gltf.scene.traverse(o => { if (o.isMesh) { const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const mat of mats) { for (const key of ['map','normalMap','roughnessMap','metalnessMap']) mat[key]?.dispose(); mat.dispose(); }
+          o.geometry.dispose(); } });
+      }, 0);
     })));
     for (const row of data.records) {
       const key = `${Math.floor(row.x/CELL)}_${Math.floor(row.north/CELL)}`;
@@ -104,6 +109,7 @@ export class RoadFurnitureLayer {
         mesh.name = `road-furniture-${kind}-${lod}`; mesh.count = 0; mesh.visible = false; mesh.raycast = () => {};
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.userData.noShadow = lod === 'far';
         mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); mesh.computeBoundingSphere = () => {};
+        applyShadowFlags(mesh);
         group.add(mesh); parts.push({ kind,lod,model,records,matrices,mesh });
       }
     }
@@ -114,10 +120,13 @@ export class RoadFurnitureLayer {
 
   update(camera) {
     this.group.visible = this.ready && this.enabled;
-    this.stats.calls = 0; this.stats.triangles = 0; this.stats.instances = 0;
-    if (!this.group.visible) return;
-    this.tick++;
+    if (!this.group.visible) { this.stats.calls = 0; this.stats.triangles = 0; this.stats.instances = 0; return; }
     const p = camera.position;
+    camera.getWorldDirection(this._dir);
+    if (p.distanceToSquared(this._lastCam) < 1.0 && this._dir.dot(this._lastDir) > 0.999) return;
+    this._lastCam.copy(p); this._lastDir.copy(this._dir);
+    this.stats.calls = 0; this.stats.triangles = 0; this.stats.instances = 0;
+    this.tick++;
     this.vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.vp);
     for (const cell of this.built.values()) cell.group.visible = false;
     const choices = [];

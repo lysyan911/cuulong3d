@@ -8,9 +8,17 @@ let _renderer = null;
 const uploadedTex = new WeakSet();
 const pendingTex = new Map();     // texture -> { tex, priority, waiters: [] }
 const texQueue = [];              // [{ tex, priority, waiters }]
-const cpuQueue = [];              // [{ fn, priority, resolve, reject }]
+const cpuQueue = [];              // [{ fn, priority, heavy, key, resolve, reject }]
+const fetchQueue = [];            // [{ url, priority, waiters }]
+const pendingFetch = new Map();   // url -> entry (queued or in-flight)
+let activeFetches = 0;
+let activeBgFetches = 0;
+let bgFetchesEnabled = false;
 let pumpScheduled = false;
 let lastMainTick = 0;
+
+const MAX_FETCH_TOTAL = 6;
+const MAX_FETCH_BG = 2;
 
 const TEX_SLOTS = [
   'map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap',
@@ -19,6 +27,87 @@ const TEX_SLOTS = [
 
 export function setPrepareRenderer(renderer) {
   _renderer = renderer;
+}
+
+/** Unlock priority-0 background fetches once initial boot has finished so they never slow down loading or active flights. */
+export function setBackgroundFetchesEnabled(on = true) {
+  bgFetchesEnabled = !!on;
+  pumpFetchQueue();
+}
+
+function pumpFetchQueue() {
+  while (fetchQueue.length && activeFetches < MAX_FETCH_TOTAL) {
+    const next = fetchQueue[0];
+    const isBg = next.priority <= 0;
+    if (isBg && (!bgFetchesEnabled || activeBgFetches >= MAX_FETCH_BG)) break;
+    // Never let background priority-0 downloads steal slots when a high-priority arrival fetch is in flight.
+    if (isBg && activeFetches > activeBgFetches) break;
+    fetchQueue.shift();
+    next.started = true;
+    activeFetches++;
+    if (isBg) activeBgFetches++;
+    fetch(next.url)
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}: ${next.url}`); return res.arrayBuffer(); })
+      .then(
+        (buf) => {
+          pendingFetch.delete(next.url);
+          for (const w of next.waiters) w.resolve(buf);
+        },
+        (err) => {
+          pendingFetch.delete(next.url);
+          for (const w of next.waiters) w.reject(err);
+        },
+      )
+      .finally(() => {
+        activeFetches--;
+        if (isBg) activeBgFetches--;
+        pumpFetchQueue();
+      });
+  }
+}
+
+/** Prioritized ArrayBuffer fetch so active flight destinations jump ahead of background -lod/layer downloads. */
+export function fetchBuffer(url, priority = 1) {
+  const existing = pendingFetch.get(url);
+  if (existing) {
+    if (!existing.started && priority > existing.priority) {
+      existing.priority = priority;
+      fetchQueue.sort((a, b) => b.priority - a.priority);
+      pumpFetchQueue();
+    }
+    return new Promise((resolve, reject) => existing.waiters.push({ resolve, reject }));
+  }
+  return new Promise((resolve, reject) => {
+    const entry = { url, priority, started: false, waiters: [{ resolve, reject }] };
+    pendingFetch.set(url, entry);
+    let idx = fetchQueue.length;
+    while (idx > 0 && fetchQueue[idx - 1].priority < priority) idx--;
+    fetchQueue.splice(idx, 0, entry);
+    pumpFetchQueue();
+  });
+}
+
+/** Raise the priority of an already-queued fetch without duplicating the request. */
+export function bumpFetch(url, priority) {
+  const existing = pendingFetch.get(url);
+  if (existing && !existing.started && priority > existing.priority) {
+    existing.priority = priority;
+    fetchQueue.sort((a, b) => b.priority - a.priority);
+    pumpFetchQueue();
+  }
+}
+
+/** Raise the priority of an already-queued CPU job (e.g. a background GLB now needed for a flight). */
+export function bumpCpuJob(key, priority) {
+  if (!key) return;
+  let moved = false;
+  for (let i = 0; i < cpuQueue.length; i++) {
+    if (cpuQueue[i].key === key && priority > cpuQueue[i].priority) {
+      cpuQueue[i].priority = priority;
+      moved = true;
+    }
+  }
+  if (moved) cpuQueue.sort((a, b) => b.priority - a.priority);
 }
 
 export function markTextureUploaded(tex) {
@@ -102,10 +191,10 @@ function schedulePump() {
   });
 }
 
-/** Queue a single CPU-heavy task (e.g. GLB parse + merge) to run paced across frames (1 per frame). */
-export function queueCpuJob(fn, priority = 1) {
+/** Queue a single CPU-heavy task (e.g. GLB parse + merge) to run paced across frames. */
+export function queueCpuJob(fn, priority = 1, { heavy = false, key = null } = {}) {
   return new Promise((resolve, reject) => {
-    const job = { fn, priority, resolve, reject };
+    const job = { fn, priority, heavy, key, resolve, reject };
     let idx = cpuQueue.length;
     while (idx > 0 && cpuQueue[idx - 1].priority < priority) idx--;
     cpuQueue.splice(idx, 0, job);
@@ -148,10 +237,10 @@ export function queueTextureUploads(textures, priority = 1) {
 export function tickPrepare({ isFlying = false, budgetMs = 4.5, maxTextures = 1, maxCpu = 4, fromLoop = false } = {}) {
   const t0 = performance.now();
   if (fromLoop) lastMainTick = t0;
-  // 1. Run queued CPU jobs (tiny models batch up to maxCpu within budget; a large GLB runs alone)
+  // 1. Run queued CPU jobs (tiny models batch up to maxCpu within budget; a heavy GLB parse runs alone per frame)
   let ran = 0;
   while (cpuQueue.length && ran < maxCpu) {
-    if (ran > 0 && performance.now() - t0 >= budgetMs) break;
+    if (ran > 0 && (cpuQueue[0].heavy || performance.now() - t0 >= budgetMs)) break;
     const job = cpuQueue.shift();
     ran++;
     try {
@@ -159,14 +248,17 @@ export function tickPrepare({ isFlying = false, budgetMs = 4.5, maxTextures = 1,
     } catch (e) {
       job.reject(e);
     }
+    if (job.heavy) break;
   }
   // 2. Upload at most maxTextures (1 while flying, 2 steady) if within frame budget
   if (_renderer && texQueue.length) {
     const cap = isFlying ? Math.min(1, maxTextures) : maxTextures;
     let uploaded = 0;
-    while (texQueue.length && uploaded < cap) {
+    let scan = 0;
+    while (scan < texQueue.length && uploaded < cap) {
       if (uploaded > 0 && performance.now() - t0 >= budgetMs) break;
-      const entry = texQueue.shift();
+      if (isFlying && texQueue[scan].tex?.userData?.deferWhileFlying) { scan++; continue; }
+      const [entry] = texQueue.splice(scan, 1);
       pendingTex.delete(entry.tex);
       if (!uploadedTex.has(entry.tex)) {
         const img = entry.tex.image;

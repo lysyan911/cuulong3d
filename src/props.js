@@ -7,7 +7,7 @@
 // Models load the first time they are needed. Each model is merged per material and drawn instanced.
 import * as THREE from 'three';
 import { warm, applyShadowFlags } from './render/warmup.js';
-import { queueCpuJob, queueTextureUploads, collectTextures } from './render/prepare.js';
+import { queueCpuJob, bumpCpuJob, queueTextureUploads, collectTextures, fetchBuffer, bumpFetch } from './render/prepare.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OCC_SOURCES } from './render/occlusion.js';
@@ -64,15 +64,23 @@ class Library {
   /** Start fetching, parsing, uploading textures & warming shaders ahead of arrival (paced across frames). */
   prepare(id, priority = 1) {
     if (!id) return null;
-    const m = this.models.get(id);
-    if (m) return m.ready ? m : null;
-    const entry = { ready: false, noShadow: id.endsWith('-lod') || !!landmarkSpec(id)?.lake };
-    this.models.set(id, entry);
     const url = `${MODELS}${id}.glb`;
+    const m = this.models.get(id);
+    if (m) {
+      if (m.ready) return m;
+      if (!m.failed && priority > (m.priority || 0)) {
+        m.priority = priority;
+        bumpFetch(url, priority);
+        bumpCpuJob(`glb:${id}`, priority);
+        if (m.parts) queueTextureUploads(collectTextures(m.parts), priority);
+      }
+      return null;
+    }
+    const entry = { ready: false, priority, noShadow: id.endsWith('-lod') || !!landmarkSpec(id)?.lake };
+    this.models.set(id, entry);
     const basePath = `${MODELS}${id.includes('/') ? id.slice(0, id.lastIndexOf('/') + 1) : ''}`;
-    fetch(url)
-      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.arrayBuffer(); })
-      .then((buf) => queueCpuJob(() => new Promise((res, rej) => this.loader.parse(buf, basePath, res, rej)), priority))
+    fetchBuffer(url, priority)
+      .then((buf) => queueCpuJob(() => new Promise((res, rej) => this.loader.parse(buf, basePath, res, rej)), entry.priority, { heavy: true, key: `glb:${id}` }))
       .then((gltf) => queueCpuJob(() => {
         gltf.scene.updateMatrixWorld(true);
         const byMat = new Map();
@@ -110,16 +118,16 @@ class Library {
           return { geometry, material: weathered(modelPhotoMaterial(mat, id)) };
         });
         return entry.parts;
-      }, priority))
+      }, entry.priority, { heavy: true, key: `glb:${id}` }))
       .then(async (parts) => {
         if (entry.failed || !parts) return;
         // Upload textures 1-2 per frame before compiling shaders or revealing meshes.
-        await queueTextureUploads(collectTextures(parts), priority);
+        await queueTextureUploads(collectTextures(parts), entry.priority);
         // Compile main + shadow/depth variants asynchronously (and noShadow variant for -lod).
         const probe = new THREE.Group();
         if (entry.noShadow) probe.userData.noShadow = true;
         for (const { geometry, material } of parts) probe.add(new THREE.InstancedMesh(geometry, material, 1));
-        await warm(probe, { batchSize: 1, priority: priority >= 2 ? 3 : 0 });
+        await warm(probe, { batchSize: 1, priority: entry.priority >= 2 ? 3 : 0 });
         if (entry.failed || !entry.parts) return;
         entry.ready = true;
       })

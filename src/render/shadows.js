@@ -55,7 +55,7 @@ export class SunShadows {
     if (k <= 0) { this.wasFlying = flying; return; }
     const justSettled = this.wasFlying && !flying;
     this.wasFlying = flying;
-    const S = Math.min(Math.max(d * 0.7, 140), 2600);           // half size of the shadowed square (m)
+    const S = Math.min(Math.max(d * 0.7, 115), 2600);           // half size of the shadowed square (m)
     const cam = this.sun.shadow.camera;
     cam.left = -S; cam.right = S; cam.top = S; cam.bottom = -S;
     // snap the centre to whole texels in the light's view plane
@@ -76,10 +76,10 @@ export class SunShadows {
     cam.near = 9000 - S - 1600; cam.far = 9000 + S + 300;
     this.sun.shadow.bias = -(0.03 + texel * 0.4) / (cam.far - cam.near);
     cam.updateProjectionMatrix();
-    // redraw when moved (odd frames while flying so reflection's even frames never collide; immediate on settle); otherwise every 4th frame
+    // redraw when moved (odd frames while flying so reflection's even frames never collide; immediate on settle); otherwise every 8th frame
     const fIdx = frameIdx ?? this.frame;
     const moved = c.x !== this.last.x || c.y !== this.last.y || c.z !== this.last.z || S !== this.last.w;
-    if (justSettled || (moved && (!flying || (fIdx & 1) === 1)) || (!flying && this.frame % 4 === 0)) this.sun.shadow.needsUpdate = true;
+    if (justSettled || (moved && (!flying || (fIdx & 1) === 1)) || (!flying && this.frame % 8 === 0)) this.sun.shadow.needsUpdate = true;
     this.last.set(c.x, c.y, c.z, S);
   }
 
@@ -107,8 +107,8 @@ export class SunShadows {
           // huge instance sets without a matching depth material (e.g. distant forest layers that hide their
           // near trees in their own shader) would be drawn whole into the shadow map: too slow, and doubled shadows
           const bulk = o.isInstancedMesh && o.count > 4000 && !m.userData.depthMaterial;
-          o.castShadow = !ro && !bulk && !o.userData.receiveOnly && !(o.geometry && o.geometry.type === 'PlaneGeometry');
-          if (o.castShadow) {
+          if (!o.userData.dynamicShadow) o.castShadow = !ro && !bulk && !o.userData.receiveOnly && !(o.geometry && o.geometry.type === 'PlaneGeometry');
+          if (o.castShadow || o.userData.dynamicShadow) {
             const dm = this.depthFor(m);
             if (dm) o.customDepthMaterial = dm;
           }

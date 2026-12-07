@@ -16,7 +16,7 @@ import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 
 export const QUALITY_MODES = {
   fast: { post: false, shadowMap: 0, ao: null, pixelRatio: 1, reflection: 0 },
-  good: { post: true, shadowMap: 2048, reflection: 0.4, ao: { halfRes: true, aoSamples: 8, denoiseSamples: 4 }, pixelRatio: 1.25,
+  good: { post: true, shadowMap: 2048, reflection: 0.4, ao: { halfRes: true, aoSamples: 6, denoiseSamples: 3, denoiseIterations: 1 }, pixelRatio: 1.25,
           bloom: false, aa: 'fxaa' },
   cinematic: { post: true, shadowMap: 4096, reflection: 0.75, ao: { halfRes: false, aoSamples: 16, denoiseSamples: 8 }, pixelRatio: 2,
                bloom: true, aa: 'smaa' },
@@ -149,7 +149,7 @@ export class RenderPipeline {
     if (AOPass) {
       const ao = new AOPass(this.scene, this.camera, this.size.x, this.size.y);
       Object.assign(ao.configuration, { aoRadius: 3.0, distanceFalloff: 0.8, intensity: 3.2, gammaCorrection: false,
-                                        denoiseRadius: 8, ...q.ao });
+                                        denoiseRadius: 8, transparencyAware: false, ...q.ao });
       composer.addPass(ao);
       this.ao = ao;
     } else {

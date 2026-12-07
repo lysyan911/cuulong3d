@@ -116,7 +116,7 @@ export class WetlandMap {
           let arr=bins.get(key);if(!arr){arr=[];bins.set(key,arr);}arr.push(p);trees.push(p);
         }
       }
-      if(performance.now()-sliceT>6){await new Promise(res=>setTimeout(res,0));sliceT=performance.now();}
+      if(performance.now()-sliceT>3){await new Promise(res=>setTimeout(res,0));sliceT=performance.now();}
     }
     return trees;
   }

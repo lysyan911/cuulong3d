@@ -1,0 +1,47 @@
+{
+  "atlas": "mekong-interiors-atlas.jpg",
+  "models": {
+    "interior-shophouse": {
+      "file": "interior-shophouse.glb",
+      "triangles": 7792,
+      "bytes": 703556,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.550000000000001
+    },
+    "interior-rural-3gian": {
+      "file": "interior-rural-3gian.glb",
+      "triangles": 6138,
+      "bytes": 557824,
+      "width": 9.0,
+      "depth": 10.6,
+      "height": 5.62
+    },
+    "interior-canal-stilt": {
+      "file": "interior-canal-stilt.glb",
+      "triangles": 3570,
+      "bytes": 316096,
+      "width": 6.2,
+      "depth": 10.4,
+      "height": 6.549999999999999,
+      "floor_y": 1.9
+    },
+    "interior-khmer": {
+      "file": "interior-khmer.glb",
+      "triangles": 3126,
+      "bytes": 282504,
+      "width": 6.6,
+      "depth": 10.4,
+      "height": 7.949999999999999,
+      "floor_y": 2.25
+    },
+    "interior-market-cafe": {
+      "file": "interior-market-cafe.glb",
+      "triangles": 4042,
+      "bytes": 361812,
+      "width": 5.4,
+      "depth": 10.8,
+      "height": 6.949999999999999
+    }
+  }
+}

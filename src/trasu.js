@@ -7,7 +7,8 @@ import { TraSuForest } from './trasu-forest.js';
 import { GLOBALS } from './render/globals.js';
 import { skyUniforms, patchCloudShadow, SKY_GLSL } from './render/atmosphere.js';
 import { photoTexture, photoMaps, metricUVs } from './photo-textures.js';
-import { loadImageBitmapTexture, queueTextureUploads, collectTextures } from './render/prepare.js';
+import { warm } from './render/warmup.js';
+import { loadImageBitmapTexture, queueTextureUploads, queueCpuJob, collectTextures, fetchBuffer } from './render/prepare.js';
 
 const UP=new THREE.Vector3(0,1,0);
 function cylinder(a,b,r0,r1,segs=5) {
@@ -143,7 +144,7 @@ export class TraSuLayer {
     this.map=map;this.terrain=terrain;this.shared=shared;this.mobile=mobile;
     this.group=new THREE.Group();this.group.name='Trà Sư flooded forest';this.group.position.set(map.centre[0],0,map.centre[1]);
     this.treeGroup=new THREE.Group();this.boatGroup=new THREE.Group();this.boardwalk=new THREE.Group();this.detail=new THREE.Group();
-    this.content=new THREE.Group();this.group.add(this.content);this.content.add(this.treeGroup,this.boatGroup,this.boardwalk,this.detail);
+    this.content=new THREE.Group();this.content.visible=false;this.group.add(this.content);this.content.add(this.treeGroup,this.boatGroup,this.boardwalk,this.detail);
     this.built=false;this.nearMeshes=[];this.boats=[];
     this.views=this.makeViews();
   }
@@ -156,15 +157,26 @@ export class TraSuLayer {
   }
   async build(local) {
     const m=this.map,[l,t,r,b]=m.data.bounds;
+    // Fetch cover, duckweed, forest GLB and kit metadata in parallel so slow networks never serialize them.
+    const duckweed=photoTexture('wetland/duckweed-color.webp',{repeat:true});
+    const forestBufP=fetchBuffer('models/trasu-forest/forest.glb',4);
+    const kitP=fetch('models/trasu-forest/kit.json').then(res=>{if(!res.ok)throw new Error('HTTP '+res.status);return res.json();});
     const texture=await loadImageBitmapTexture('data/trasu-cover.png',{flipY:true,colorSpace:THREE.NoColorSpace,anisotropy:4});
     const water=new THREE.Mesh(new THREE.PlaneGeometry(r-l,b-t),waterMaterial(texture,m,this.shared.uTime));
     water.rotation.x=-Math.PI/2;water.position.set((l+r)/2,m.level+.025,(t+b)/2);water.userData.noShadow=true;water.receiveShadow=true;this.content.add(water);
-    this.buildBoardwalk();
-    const proto=sampan();
-    for(let i=0;i<9;i++){const boat=proto.clone();this.boats.push({mesh:boat,phase:i===0?.483:(i+.3)/10,moored:i===0,dir:i%2?-1:1});this.boatGroup.add(boat);}
-    await queueTextureUploads([texture,photoTexture('wetland/duckweed-color.webp',{repeat:true}),...collectTextures(this.content)],2);
-    this.forest=new TraSuForest(this);await this.forest.load();
+    await queueCpuJob(()=>{
+      this.buildBoardwalk();
+      const proto=sampan();
+      for(let i=0;i<9;i++){const boat=proto.clone();this.boats.push({mesh:boat,phase:i===0?.483:(i+.3)/10,moored:i===0,dir:i%2?-1:1});this.boatGroup.add(boat);}
+    },3);
+    const [forestBuf,kit]=await Promise.all([forestBufP,kitP]);
+    this.forest=new TraSuForest(this);
+    await this.forest.load(forestBuf,kit);
+    await queueTextureUploads([texture,duckweed,...collectTextures(this.content)],3);
+    // Compile water, sampan, boardwalk and forest shaders asynchronously BEFORE content can become visible.
+    await warm(this.content,{batchSize:1,priority:3});
     this.built=true;
+    if(this.lastCamera)this.update(this.lastCamera);
   }
   buildBoardwalk() {
     const deck=[],poles=[],path=this.map.data.boardwalk||[],y=this.map.level+1.3;
@@ -194,7 +206,7 @@ export class TraSuLayer {
     const d2=lx*lx+lz*lz;
     if(!this.group.visible)return;
     const near=d2<5200*5200 && camera.position.y<5000;
-    this.content.visible=near;
+    this.content.visible=this.built && near;
     if(d2<8500*8500 && !this.built){this.lastCamera=camera;this.preload();}
     if(!near)return;
     this.lastCamera=camera;

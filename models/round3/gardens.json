@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "atlas": "gardens-atlas.png",
+  "bundle": "gardens.glb",
+  "models": [
+    {
+      "id": "jackfruit",
+      "triangles": 220
+    },
+    {
+      "id": "papaya",
+      "triangles": 234
+    },
+    {
+      "id": "water-spinach-pond",
+      "triangles": 80
+    },
+    {
+      "id": "garden-hedge",
+      "triangles": 32
+    },
+    {
+      "id": "hibiscus-hedge",
+      "triangles": 32
+    },
+    {
+      "id": "boug-hedge",
+      "triangles": 32
+    },
+    {
+      "id": "veg-bed",
+      "triangles": 84
+    },
+    {
+      "id": "taro-clump",
+      "triangles": 78
+    },
+    {
+      "id": "khmer-garden-fence",
+      "triangles": 38
+    }
+  ]
+}
