@@ -415,11 +415,11 @@ export function patchTerrainMaterial(material, maskTexture, shared, { maskXf = [
         }
         // unpaved ground in town (empty lots, gardens): grass and dry earth, the satellite colour only as a hint (at
         // 10 m it smudges tree crowns and shade into dark blots)
-        float lotK = max(townK * (1.0 - smoothstep(0.0, 0.5, paved)), max(lawnK, earthK)) * (1.0 - waterF) * (1.0 - riceCover)
-                   * (1.0 - hillF) * mix(max(0.6, lawnK * 0.6), 1.0, smoothstep(3.0, 10.0, uTexelM));   // (high-res imagery shows through; at 0.5-1 m it still blots lots)
+        float lotK = max(townK * (1.0 - smoothstep(0.0, 0.5, paved)) * (1.0 - hillF), max(lawnK, earthK)) * (1.0 - waterF) * (1.0 - riceCover)
+                   * mix(max(0.6, lawnK * 0.95), 1.0, smoothstep(3.0, 10.0, uTexelM));   // (high-res imagery shows through; at 0.5-1 m it still blots lots)
         if (lotK > 0.01) {
           float ln = vnoise(P / 14.0) * 0.65 + vnoise(P / 3.7) * 0.35;
-          float dry = mix(mix(smoothstep(0.35, 0.75, ln), 0.08, lawnK), 1.0, earthK);   // parks: mown lawn; sites: bare
+          float dry = mix(mix(smoothstep(0.45, 0.85, ln), 0.08, lawnK), 1.0, earthK);   // parks: mown lawn; sites: bare (delta lots: mostly weeds, some earth)
           float satG = diffuseColor.g - 0.5 * (diffuseColor.r + diffuseColor.b);          // green in the photo: garden, grass
           dry *= 1.0 - smoothstep(0.004, 0.03, satG) * (1.0 - earthK) * 0.85;
           vec3 grass = mix(vec3(0.115, 0.15, 0.06), vec3(0.11, 0.17, 0.055), lawnK);

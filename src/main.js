@@ -22,6 +22,10 @@ import { InteriorsLayer } from './interiors.js';
 import { VillageGardensLayer } from './village-gardens.js';
 import { MarketStreetsLayer } from './market-streets.js';
 import { RiversideFrontsLayer } from './riverside-fronts.js';
+import { UrbanBanksLayer } from './urban-banks.js';
+import { StreetDetailsLayer } from './street-details.js';
+import { Rice3DLayer } from './rice3d.js';
+import { PhotoSpotsLayer } from './photo-spots.js';
 import { setWarmContext, setWarmFlying, warm, warmCatalog, warmBuildingKit, resetWarmCache } from './render/warmup.js';
 import { setPrepareRenderer, setBackgroundFetchesEnabled, queueTextureUploads, tickPrepare, isPrepareIdle } from './render/prepare.js';
 import { OcclusionCuller } from './render/occlusion.js';
@@ -252,7 +256,15 @@ async function main() {
   scene.add(marketStreets.group);
   const riversideFronts = new RiversideFrontsLayer(meta, terrain, buildings, roads3d, trees, { mobile: MOBILE });
   scene.add(riversideFronts.group);
-  const interiors = new InteriorsLayer(buildings, { maxActive: LOW_TIER ? 6 : 12 });
+  const urbanBanks = new UrbanBanksLayer(meta, terrain, roads3d, { mobile: MOBILE, dataUrl: DATA, mekongPlaces, grass });
+  scene.add(urbanBanks.group);
+  const streetDetails = new StreetDetailsLayer(meta, terrain, buildings, roads3d, { mobile: MOBILE, heroes: heroData.heroes });
+  scene.add(streetDetails.group);
+  const rice3d = new Rice3DLayer(meta, terrain, roads3d, shared, { mobile: MOBILE });
+  scene.add(rice3d.group);
+  const photoSpots = new PhotoSpotsLayer(meta, terrain, trees, { mobile: MOBILE, houses: buildings });
+  scene.add(photoSpots.group);
+  const interiors = new InteriorsLayer(buildings, { maxActive: LOW_TIER ? 2 : 4, attachR: 32, releaseR: 40 });
   interiors.props = props;
   buildings.group.add(interiors.group);
   const fauna = new FaunaLayer(terrain, { mobile: MOBILE, streets, renderer });
@@ -260,8 +272,8 @@ async function main() {
   await fauna.loadIndex().catch(() => {});
   Object.assign(layers, { sites: overlays.layers.sites, route: overlays.layers.route, rings: overlays.layers.rings,
                           labels: overlays.layers.labels, villages: overlays.layers.villages, roads: [roads.group, streets.group, roadPlaces],
-                          buildings: [buildings.group, props.group, marketStreets.group, riversideFronts.group], boats: [props.boatGroup, waterLife.group], trees: [trees.group, grass.group, villageGardens.group], landmarks: lm,
-                          boundaries: overlays.layers.boundaries, paddies: paddies.group, fauna: fauna.group });
+                          buildings: [buildings.group, props.group, marketStreets.group, riversideFronts.group, urbanBanks.group, streetDetails.group, photoSpots.group], boats: [props.boatGroup, waterLife.group], trees: [trees.group, grass.group, villageGardens.group], landmarks: lm,
+                          boundaries: overlays.layers.boundaries, paddies: [paddies.group, rice3d.group], fauna: fauna.group });
 
   // ---------------------------------------------------------------- camera views
   const ex = meta.vert_exag;
@@ -311,6 +323,7 @@ async function main() {
     for (const v of L.postcards || []) views[v.id] = { pos: p(v.pos), target: p(v.target), eyeLevel: !!v.eyeLevel, eyeHeight: v.eyeHeight, closeUp: !!v.closeUp, fov: v.fov };
   }
   if (fauna.pilot) views.faunaPilot = at(fauna.pilot.x, -fauna.pilot.north, 21, 12, 26, .6);
+  const photoSpotPlaces = photoSpots.registerAll(views, ui);
   // hand-placed trees (Codex: Long Xuyên medians, canal banks and courtyards)
   const placedTrees = new THREE.Group();
   scene.add(placedTrees);
@@ -361,6 +374,7 @@ async function main() {
                t0v: ok(controls.target) ? controls.target.clone() : v.target.clone(), p1: v.pos.clone(), t1: v.target.clone() };
     // Prefetch destination landmarks, place layers, boats, near houses, 10 m terrain detail & grass bitmaps ahead of arrival.
     props.prefetch(v.pos, 3);
+    photoSpots.prefetch(v.pos);
     buildings.prefetch(v.pos);
     if (v.interior) {
       if (!interiors.ready) interiors.load(2);
@@ -420,7 +434,7 @@ async function main() {
   await pipeline.setMode(quality);
   ui.quality = quality;
   ui.render();
-  const placesUX = new PlacesUX({ ui, camera, controls, terrain, meta, views, labels, villages: villageLabels, landmarks, heroes: heroData.heroes, sites: sites.sites, extraPlaces: [], flyTo, cancelFlight: () => { flight = null; } });
+  const placesUX = new PlacesUX({ ui, camera, controls, terrain, meta, views, labels, villages: villageLabels, landmarks, heroes: heroData.heroes, sites: sites.sites, extraPlaces: photoSpotPlaces, flyTo, cancelFlight: () => { flight = null; } });
   // Pre-build initial overview terrain, upload overview textures in slices, and compile ONLY lightweight overview shaders
   // before hiding the loading screen (~4 s boot + no Frame-1 freeze). The full terrain shader + deferred/shadow shaders
   // compile asynchronously in the background via KHR_parallel_shader_compile (zero long tasks) and swap in seamlessly.
@@ -470,6 +484,9 @@ async function main() {
     villageGardens.load(1).catch(e => console.warn('Village gardens unavailable:', e.message));
     marketStreets.load(1).catch(e => console.warn('Market streets unavailable:', e.message));
     riversideFronts.load(2).catch(e => console.warn('Riverside fronts unavailable:', e.message));
+    urbanBanks.load(2).catch(e => console.warn('Urban banks unavailable:', e.message));
+    streetDetails.load(1).catch(e => console.warn('Street details unavailable:', e.message));
+    rice3d.load(1).catch(e => console.warn('Rice 3D unavailable:', e.message));
     if (buildingKit.ready) await warmBuildingKit(buildingKit);
     await warm(scene, { batchSize: 1, priority: 1 });
     await warmCatalog({ terrain, trees, buildings, roads3d, streets, paddies });
@@ -516,9 +533,9 @@ async function main() {
   REFLECT_ALWAYS.add('final-nui-sap');   // (Núi Sập's statue, bridges and Zen hall over the quarry lakes)
   REFLECT_ALWAYS.add('final-soai-so');   // (Soài So's dam, palms and Cô Tô over the reservoir)
   const reflSkip = [sky, ...['roads', 'boundaries', 'route', 'rings', 'sites', 'landmarks', 'props',
-    'streets', 'road-places', 'grass', 'yards', 'village-gardens', 'market-streets', 'fauna']
+    'streets', 'road-places', 'grass', 'yards', 'village-gardens', 'market-streets', 'street-details', 'rice-3d', 'interiors', 'fauna']
     .map((n) => scene.getObjectByName(n)).filter(Boolean)];
-  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, interiors, villageGardens, marketStreets, riversideFronts, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, flyTo, shared, pipeline, shadows, sun, reflection, weather, deviceTier: TIER };  // debugging handle
+  window.__cl = { scene, sky, renderer, camera, controls, terrain, trees, buildings, buildingKit, interiors, villageGardens, marketStreets, riversideFronts, urbanBanks, streetDetails, rice3d, photoSpots, occlusion, roads, roads3d, props, paddies, grass, waterLife, yards, fauna, surface, trasu, views, flyTo, shared, pipeline, shadows, sun, reflection, weather, deviceTier: TIER };  // debugging handle
 
   // Optional local QA counter; absent from the normal map UI.
   const stats = new URLSearchParams(location.search).get('stats') === '1' ? document.createElement('output') : null;
@@ -558,7 +575,8 @@ async function main() {
         if (dx1 * dx1 + dy1 * dy1 < r2 || dx2 * dx2 + dy2 * dy2 < r2) return true;
       }
     }
-    if (!surface) return false;
+      if (photoSpots.hasWaterNear(px, pyN, tx, tyN)) return true;
+      if (!surface) return false;
     if (surface.waterAt(px, pyN) > 0.05 || surface.waterAt(tx, tyN) > 0.05) return true;
     camera.getWorldDirection(reflFwd);
     const fx = reflFwd.x, fyN = -reflFwd.z, fl = Math.hypot(fx, fyN) || 1;
@@ -646,6 +664,10 @@ async function main() {
       villageGardens.update(camera, fastFly);
       marketStreets.update(camera, fastFly);
       riversideFronts.update(camera, fastFly);
+      urbanBanks.update(camera, fastFly);
+      streetDetails.update(camera, fastFly);
+      rice3d.update(camera, fastFly);
+      photoSpots.update(camera, fastFly);
       if (!LOW_TIER || frameIdx % 2 === 0) {
         fauna.update(camera, (now - faunaLast) / 1000);
         faunaLast = now;

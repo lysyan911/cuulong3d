@@ -376,8 +376,8 @@ export class RiversideFrontsLayer {
         box.expandByPoint(_p);
       }
       mesh.instanceMatrix.needsUpdate = true;
-      const noSh = id === 'promenade-tile' || id === 'ferry-ramp' || id === 'park-bench' || id === 'park-planter';
-      if (noSh) mesh.userData.noShadow = true;
+      const heroSh = id === 'basa-monument' || id === 'river-kiosk' || id === 'ferry-shelter' || id === 'ferry-booth';
+      if (!heroSh) mesh.userData.noShadow = true;
       else mesh.userData.dynamicShadow = true;
       applyShadowFlags(mesh);
       mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(F.cx, this.terrain.heightAt(F.cx, F.cy) * ex, -F.cy), F.r + 60);

@@ -197,6 +197,12 @@ export class UI {
   t(key) { return T[this.lang][key]; }
   closeMenu() { this.$('sidebar').classList.remove('open'); this.$('menuBtn').setAttribute('aria-expanded', 'false'); }
   viewName(id, lang = this.lang) { return T[lang].view[id] || id; }
+  registerViewLabels(map) {
+    for (const [id, v] of Object.entries(map || {})) {
+      if (v.vi) T.vi.view[id] = v.vi;
+      if (v.en) T.en.view[id] = v.en;
+    }
+  }
 
   loading(step, frac) {
     this.$('loadingText').textContent = T[this.lang].loading[step] || step;

@@ -3,45 +3,161 @@
   "models": {
     "interior-shophouse": {
       "file": "interior-shophouse.glb",
-      "triangles": 7792,
-      "bytes": 703556,
+      "triangles": 10128,
+      "bytes": 917888,
       "width": 4.8,
       "depth": 12.2,
-      "height": 7.550000000000001
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-pharmacy": {
+      "file": "interior-shophouse-pharmacy.glb",
+      "triangles": 9924,
+      "bytes": 907368,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-cafe": {
+      "file": "interior-shophouse-cafe.glb",
+      "triangles": 9300,
+      "bytes": 847220,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-tailor": {
+      "file": "interior-shophouse-tailor.glb",
+      "triangles": 6172,
+      "bytes": 560844,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-gold": {
+      "file": "interior-shophouse-gold.glb",
+      "triangles": 7288,
+      "bytes": 663184,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-repair": {
+      "file": "interior-shophouse-repair.glb",
+      "triangles": 7224,
+      "bytes": 656120,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
+    },
+    "interior-shophouse-living": {
+      "file": "interior-shophouse-living.glb",
+      "triangles": 8680,
+      "bytes": 785968,
+      "width": 4.8,
+      "depth": 12.2,
+      "height": 7.050000000000001
     },
     "interior-rural-3gian": {
       "file": "interior-rural-3gian.glb",
-      "triangles": 6138,
-      "bytes": 557824,
+      "triangles": 6526,
+      "bytes": 589508,
       "width": 9.0,
       "depth": 10.6,
-      "height": 5.62
+      "height": 5.6
+    },
+    "interior-rural-tin": {
+      "file": "interior-rural-tin.glb",
+      "triangles": 5922,
+      "bytes": 536464,
+      "width": 9.0,
+      "depth": 10.6,
+      "height": 5.6
+    },
+    "interior-rural-garden": {
+      "file": "interior-rural-garden.glb",
+      "triangles": 6686,
+      "bytes": 600680,
+      "width": 9.0,
+      "depth": 10.6,
+      "height": 5.6
     },
     "interior-canal-stilt": {
       "file": "interior-canal-stilt.glb",
-      "triangles": 3570,
-      "bytes": 316096,
+      "triangles": 4070,
+      "bytes": 361672,
       "width": 6.2,
       "depth": 10.4,
-      "height": 6.549999999999999,
+      "height": 6.6,
+      "floor_y": 1.9
+    },
+    "interior-canal-stilt-net": {
+      "file": "interior-canal-stilt-net.glb",
+      "triangles": 3354,
+      "bytes": 296460,
+      "width": 6.2,
+      "depth": 10.4,
+      "height": 6.6,
+      "floor_y": 1.9
+    },
+    "interior-canal-stilt-family": {
+      "file": "interior-canal-stilt-family.glb",
+      "triangles": 4250,
+      "bytes": 379236,
+      "width": 6.2,
+      "depth": 10.4,
+      "height": 6.6,
       "floor_y": 1.9
     },
     "interior-khmer": {
       "file": "interior-khmer.glb",
-      "triangles": 3126,
-      "bytes": 282504,
+      "triangles": 3454,
+      "bytes": 307248,
       "width": 6.6,
       "depth": 10.4,
-      "height": 7.949999999999999,
+      "height": 8.0,
+      "floor_y": 2.25
+    },
+    "interior-khmer-farm": {
+      "file": "interior-khmer-farm.glb",
+      "triangles": 3342,
+      "bytes": 297440,
+      "width": 6.6,
+      "depth": 10.4,
+      "height": 8.0,
+      "floor_y": 2.25
+    },
+    "interior-cham-stilt": {
+      "file": "interior-cham-stilt.glb",
+      "triangles": 1578,
+      "bytes": 144384,
+      "width": 6.6,
+      "depth": 10.4,
+      "height": 8.4,
       "floor_y": 2.25
     },
     "interior-market-cafe": {
       "file": "interior-market-cafe.glb",
-      "triangles": 4042,
-      "bytes": 361812,
+      "triangles": 5794,
+      "bytes": 527132,
       "width": 5.4,
       "depth": 10.8,
-      "height": 6.949999999999999
+      "height": 6.680000000000001
+    },
+    "interior-market-eatery": {
+      "file": "interior-market-eatery.glb",
+      "triangles": 4034,
+      "bytes": 364708,
+      "width": 5.4,
+      "depth": 10.8,
+      "height": 6.680000000000001
+    },
+    "interior-market-produce": {
+      "file": "interior-market-produce.glb",
+      "triangles": 6558,
+      "bytes": 596392,
+      "width": 5.4,
+      "depth": 10.8,
+      "height": 6.680000000000001
     }
   }
 }

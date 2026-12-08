@@ -27,7 +27,7 @@ export class MekongPlacesLayer{
     this.terrain=terrain;this.mobile=mobile;this.bridges=bridges;this.banks=banks&&!mobile;this.dataUrl=dataUrl;this.modelsUrl=modelsUrl;
     this.group=new THREE.Group();this.group.name='mekong-places';
     this.bridgeGroup=new THREE.Group();this.bridgeGroup.name='mekong-bridges';this.bankGroup=new THREE.Group();this.bankGroup.name='mekong-banks';this.group.add(this.bridgeGroup,this.bankGroup);
-    this.cells=new Map();this.models=new Map();this.entries=[];this.dead=false;this.ready=false;this.pending=null;this.tick=0;
+    this.cells=new Map();this.models=new Map();this.entries=[];this.dead=false;this.ready=false;this.pending=null;this.tick=0;this.bankSuppressor=null;
     this.frustum=new THREE.Frustum();this.vp=new THREE.Matrix4();
     this.material=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88,metalness:0,side:THREE.DoubleSide});
     this.material.onBeforeCompile=sh=>patchCloudShadow(sh,cloudUniforms());this.material.customProgramCacheKey=()=> 'cuulong-cloud-std-v1';
@@ -102,14 +102,24 @@ export class MekongPlacesLayer{
     for(let i=0;i<p.count;i++){const across=p.getX(i)*r.width*.72,along=p.getZ(i)*Math.max(.8,r.width*.1);p.setXYZ(i,row[0]+q.nx*across+q.nn*along-centre.x,bottom+p.getY(i)*(top-bottom),-row[1]-q.nn*across+q.nx*along-centre.z);}
     g.deleteAttribute('uv');g.computeVertexNormals();return g;
   }
+  setBankSuppressor(fn){
+    this.bankSuppressor=fn;
+    for(const [k,c] of [...this.cells]){
+      if(c.entry.kind!=='bridges'){
+        c.group.removeFromParent();c.meshes.forEach(p=>p.mesh.geometry.dispose());this.cells.delete(k);
+      }
+    }
+    if(this.pending&&this.pending.entry.kind!=='bridges'){this.pending.steps.return();this.pending=null;}
+  }
   *build(entry){
     const group=new THREE.Group();group.position.copy(entry.centre);group.updateMatrix();group.matrixAutoUpdate=false;group.userData.occBox=entry.box.clone();group.name=entry.key;
     const meshes=[];let parts=[],published=false;
     try{
     for(const lod of ['near','far']){
       parts=[];
-      for(const r of entry.rows){const g=yield* this.deform(r,lod,entry.centre);if(g)parts.push(g);for(const row of r.piers||[]){const p=this.pier(r,row,entry.centre);if(p)parts.push(p);}yield;}
+      for(const r of entry.rows){if(entry.kind!=='bridges'&&this.bankSuppressor?.(r.x,r.north))continue;const g=yield* this.deform(r,lod,entry.centre);if(g)parts.push(g);for(const row of r.piers||[]){const p=this.pier(r,row,entry.centre);if(p)parts.push(p);}yield;}
       if(this.dead)return null;
+      if(!parts.length)continue;
       const geometry=mergeGeometries(parts,false);parts.forEach(g=>g.dispose());parts=[];if(!geometry)continue;
       geometry.computeBoundingBox();geometry.computeBoundingSphere();const mesh=new THREE.Mesh(geometry,this.material);mesh.matrixAutoUpdate=false;mesh.name=entry.key+'-'+lod;mesh.userData.noShadow=lod==='far'||entry.kind==='banks';mesh.visible=false;mesh.frustumCulled=true;applyShadowFlags(mesh);group.add(mesh);meshes.push({mesh,lod,triangles:geometry.index?geometry.index.count/3:geometry.attributes.position.count/3});
       yield;

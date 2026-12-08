@@ -272,7 +272,21 @@ export class PropsLayer {
       if (L.asset?.templeKit) {
         if (L.hidePolygons) for (const p of L.hidePolygons) this.houses.hideInPolygon(p.polygon_scene_EN);
         if (L.hideRects) for (const r of L.hideRects) this.houses.hideInRect(r.x, -r.y, -(r.front + Math.PI / 2), r.width / 2, r.depth / 2);
-        this.placeLayers.push(new TempleKit(this.group, this.lib, Instanced, this.terrain, this.meta, L.asset.templeKit, this.touristLod));
+        const skipKit = new Set([
+          'nha-tho-giao-xu-cu-lao-gieng:main',
+          'thanh-duong-hoi-giao-jamiul-azhar:main',
+          'thanh-duong-hoi-giao-jamiul-azhar:gate',
+          'chua-phuoc-lam-chua-lau:main',
+          'chua-phuoc-lam-chua-lau:gate',
+          'chua-phuoc-lam-chua-lau:bell',
+          'chua-phuoc-lam-chua-lau:drum',
+          'chua-phuoc-lam-chua-lau:quanam',
+        ]);
+        const filteredKit = {
+          ...L.asset.templeKit,
+          instances: (L.asset.templeKit.instances || []).filter((it) => !skipKit.has(it.id)),
+        };
+        this.placeLayers.push(new TempleKit(this.group, this.lib, Instanced, this.terrain, this.meta, filteredKit, this.touristLod));
         continue; // Exact per-compound masks retire only footprints under authored temples, churches, mosques & Cao Dai.
       }
       if (L.asset?.templeKitRef) continue; // Search-only index entry for an individual named temple/church/mosque/Cao Dai.

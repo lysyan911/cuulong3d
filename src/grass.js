@@ -47,6 +47,7 @@ export class GrassLayer {
     this.R = range ?? (mobile ? 60 : 110);
     this.cap = cap ?? (mobile ? 2500 : 16000);
     this.cells = new Map(); this.images = new Map(); this.bboxes = new WeakMap();
+    this.bankSuppressor = null;
     this.group = new THREE.Group(); this.group.name = 'grass';
     const geo = tuftGeometry();
     this.tint = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 4), 4);   // rgb, phase
@@ -185,6 +186,13 @@ export class GrassLayer {
     return out;
   }
 
+  /** Suppress shoreline reeds/grass where paved urban kè walks stand (Round 4B). */
+  setBankSuppressor(fn) {
+    this.bankSuppressor = fn;
+    this.cells.clear();
+    this.key = '';
+  }
+
   build(ci, cj) {
     const x0 = ci * CELL, y0 = cj * CELL, S = this.surface, W = this.terrain.wetland;
     const roads = this.roadsNear(x0, y0, x0 + CELL, y0 + CELL);
@@ -196,6 +204,7 @@ export class GrassLayer {
       const x = x0 + r1 * CELL, y = y0 + r2 * CELL;
       const water = S ? S.waterAt(x, y) : 0, shore = S ? S.shoreAt(x, y) : 999;
       const reed = shore >= 1.5 && shore < 9 && water < 0.5;                     // reed band along the banks
+      if (this.bankSuppressor && this.bankSuppressor(x, y)) continue;
       if (!reed && (water > 0.05 || (shore >= 0 && shore < 1.5))) continue;
       if (S && S.cropAt(x, y) > 0.5) continue;
       if (W && W.floodAt(x, y) > 0.2) continue;

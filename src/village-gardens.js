@@ -13,10 +13,10 @@ import { hash12 } from './surface.js';
 import { treeExcluded } from './tree-exclusions.js';
 
 const CELL = 120;
-const RANGE = 195;
-const MAX_CELLS = 20;
-const MAX_DRAWS = 26;
-const MAX_TRIS = 110000;
+const RANGE = 175;
+const MAX_CELLS = 16;
+const MAX_DRAWS = 14;
+const MAX_TRIS = 80000;
 const inBayNui = (x, yN) => x < -12500 && yN < 11500 && yN > -28000;
 
 // Dense paved urban town centres (skip rural home-garden scatter inside urban cores so town FPS stays >= 55)
@@ -357,9 +357,7 @@ export class VillageGardensLayer {
         box.expandByPoint(_p);
       }
       mesh.instanceMatrix.needsUpdate = true;
-      const small = id === 'taro-clump' || id === 'veg-bed' || id === 'water-spinach-pond';
-      if (small) mesh.userData.noShadow = true;
-      else mesh.userData.dynamicShadow = true;
+      mesh.userData.noShadow = true; // garden low hedges/fences/taro skip shadow pass for 60 fps town speed
       applyShadowFlags(mesh);
       const sp = new THREE.Sphere(new THREE.Vector3(cx, this.terrain.heightAt(cx, cy) * ex, -cy), CELL * 0.85);
       mesh.boundingSphere = sp;

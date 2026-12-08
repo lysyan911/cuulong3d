@@ -8,6 +8,7 @@
 // CC0 photo foliage shares one 2K atlas (species silhouettes are adapted). Instances are generated per 3.84 km tile
 // from the tree map when the camera comes near, so nothing is stored per tree.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { photoTexture } from './photo-textures.js';
 import { GLOBALS } from './render/globals.js';
 import { cloudUniforms, patchCloudShadow } from './render/atmosphere.js';
@@ -16,6 +17,7 @@ import { nextTreeModels, outerTreeModels, hillWoodlandSpecies, sugarPalmModel } 
 import { EXTRA_TREE_SPECIES, streetTreeCloseModels, streetTreeOuterModels } from './street-trees.js';
 import { compileTreeExclusions, exclusionsInBounds, treeExcluded } from './tree-exclusions.js';
 import { applyShadowFlags } from './render/warmup.js';
+import { fetchBuffer, queueCpuJob, queueTextureUploads } from './render/prepare.js';
 
 const SPECIES = ['fruit', 'shade', 'coconut', 'areca', 'banana', 'bamboo', 'thotnot', 'tram', 'nipa', 'forest', 'shrub', 'boulder', 'woodlandLobed', 'woodlandLean', 'dau', ...EXTRA_TREE_SPECIES.map((e) => e.name)];
 const NS = SPECIES.length;
@@ -241,7 +243,7 @@ function midModel() {
 }
 
 // ---------------------------------------------------------------- material
-function treeMaterial(atlas, lod, uniforms) {
+function treeMaterial(atlas, lod, uniforms, texSize = 2048, cacheTag = '') {
   const mat = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85,
                                               metalness: 0, alphaToCoverage: true });
   mat.defines = { [lod]: '' };
@@ -313,13 +315,13 @@ function treeMaterial(atlas, lod, uniforms) {
         if (vPart > 1.5) diffuseColor.rgb *= mix(vec3(0.75, 0.82, 0.62), vec3(1.15), smoothstep(0.1, 0.6, vRingY)) * (0.85 + 0.3 * fract(iSeedR * 7.3));`)
       .replace('#include <alphatest_fragment>', `
         // Apply identical mip coverage in colour and shadow passes.
-        float mip = max(0.0, log2(max(fwidth(vMapUv.x), fwidth(vMapUv.y)) * 2048.0));
+        float mip = max(0.0, log2(max(fwidth(vMapUv.x), fwidth(vMapUv.y)) * ${texSize.toFixed(1)}));
         diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + 0.6 * mip));
         #include <alphatest_fragment>`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
         if (vPart > 0.5 && vPart < 1.5) normal = normalize(vNormal);    // leaves: crown-shaped normals, both sides lit alike`);
   };
-  mat.customProgramCacheKey = () => 'cuulong-trees-' + lod;
+  mat.customProgramCacheKey = () => 'cuulong-trees-' + lod + cacheTag;
   const compile = mat.onBeforeCompile;
   mat.onBeforeCompile = (sh) => { compile(sh); patchCloudShadow(sh, cloudUniforms()); };
   // shadow pass: same placement and leaf cut-outs (the colour/normal edits find nothing to replace there)
@@ -327,7 +329,7 @@ function treeMaterial(atlas, lod, uniforms) {
                                               side: THREE.DoubleSide });
   depth.defines = { [lod]: '' };
   depth.onBeforeCompile = compile;
-  depth.customProgramCacheKey = () => 'cuulong-trees-depth-' + lod;
+  depth.customProgramCacheKey = () => 'cuulong-trees-depth-' + lod + cacheTag;
   mat.userData.depthMaterial = depth;
   return mat;
 }
@@ -363,6 +365,8 @@ export class TreeLayer {
     };
     this.matNear = treeMaterial(atlas, 'NEAR', this.uniforms);
     this.matMid = treeMaterial(atlas, 'MID', this.uniforms);
+    this.speciesMat = {};
+    this._thotnotMeshes = new Set();
     this.models = speciesModels();
     this.speciesIndex = S;
     this.speciesNames = SPECIES;
@@ -396,6 +400,88 @@ export class TreeLayer {
     this._canvas = null;
     this._ctx = null;
     this.group.matrixAutoUpdate = false;
+    this._loadThotnotGlbs();
+  }
+
+  /** Load botanical Borassus flabellifer (thốt nốt) GLBs (near 250 tris, mid 148 tris) with own RGBA fan texture. */
+  async _loadThotnotGlbs() {
+    try {
+      const [nearBuf, midBuf] = await Promise.all([
+        fetchBuffer('models/trees/thotnot-near.glb', 1),
+        fetchBuffer('models/trees/thotnot-mid.glb', 1),
+      ]);
+      const loader = new GLTFLoader();
+      const parse = (buf) => queueCpuJob(
+        () => new Promise((res, rej) => loader.parse(buf, 'models/trees/', res, rej)),
+        1, { heavy: true },
+      );
+      const [nearGltf, midGltf] = await Promise.all([parse(nearBuf), parse(midBuf)]);
+      let tex = null;
+      const toTreeGeo = (scene) => {
+        let src = null;
+        scene.traverse((o) => {
+          if (o.isMesh && !src) {
+            src = o.geometry;
+            if (!tex && o.material?.map) tex = o.material.map;
+          }
+        });
+        if (!src) return null;
+        const g = new THREE.InstancedBufferGeometry();
+        const posSrc = src.attributes.position, nrmSrc = src.attributes.normal, uvSrc = src.attributes.uv;
+        const count = posSrc.count;
+        const pos = new Float32Array(count * 3);
+        const nrm = new Float32Array(count * 3);
+        const uv  = new Float32Array(count * 2);
+        const part = new Float32Array(count);
+        const col  = new Float32Array(count * 3);
+        const quad = new Float32Array(count);
+        const scale = 1.08; // match MODEL_HEIGHT.thotnot (~18.8 m at scale 1)
+        for (let i = 0; i < count; i++) {
+          const x = posSrc.getX(i) * scale, y = posSrc.getY(i) * scale, z = posSrc.getZ(i) * scale;
+          pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+          if (nrmSrc) { nrm[i * 3] = nrmSrc.getX(i); nrm[i * 3 + 1] = nrmSrc.getY(i); nrm[i * 3 + 2] = nrmSrc.getZ(i); }
+          else { nrm[i * 3 + 1] = 1; }
+          if (uvSrc) { uv[i * 2] = uvSrc.getX(i); uv[i * 2 + 1] = uvSrc.getY(i); }
+          // Crown fans above 10.5 m sway in wind (aPart=1) and neutralize uTint[thotnot] so true grey-green texture reads cleanly
+          const isLeaf = y > 10.5;
+          part[i] = isLeaf ? 1.0 : 0.0;
+          col[i * 3]     = isLeaf ? 1.18 : 1.0;
+          col[i * 3 + 1] = isLeaf ? 1.06 : 1.0;
+          col[i * 3 + 2] = isLeaf ? 1.20 : 1.0;
+        }
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+        g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+        g.setAttribute('aQuad', new THREE.Float32BufferAttribute(quad, 1));
+        if (src.index) g.setIndex(src.index.clone());
+        return g;
+      };
+      const geoNear = toTreeGeo(nearGltf.scene);
+      const geoMid = toTreeGeo(midGltf.scene);
+      if (!geoNear || !geoMid || !tex) return;
+      tex.anisotropy = 2;
+      await queueTextureUploads([tex], 1);
+      const mat = treeMaterial(tex, 'NEAR', this.uniforms, 512, '-tn');
+      this.speciesMat[S.thotnot] = mat;
+      this.models[S.thotnot] = geoMid;
+      this.closeModels[S.thotnot] = geoNear;
+      this.baseTriangles[S.thotnot] = (geoMid.index ? geoMid.index.count : geoMid.attributes.position.count) / 3;
+      this.detailTriangles[S.thotnot] = (geoNear.index ? geoNear.index.count : geoNear.attributes.position.count) / 3;
+      // Upgrade any already-built thốt nốt meshes (including paddies.js bund palms!) in-place
+      for (const m of this._thotnotMeshes) {
+        const src = m.userData.treeLod === 'close' ? geoNear : geoMid;
+        const g = m.geometry;
+        g.index = src.index;
+        for (const k of ['position', 'normal', 'uv', 'aPart', 'aColor', 'aQuad']) g.setAttribute(k, src.attributes[k]);
+        m.material = mat;
+        m.customDepthMaterial = mat.userData.depthMaterial;
+      }
+      this.closePosition.set(Infinity, Infinity, Infinity);
+    } catch (e) {
+      console.warn('Thotnot GLB fallback to procedural:', e.message);
+    }
   }
 
   // Optional late-loaded site clearings: rebuild only affected mapped tiles, preserving authored trees.
@@ -509,6 +595,8 @@ export class TreeLayer {
   }
 
   mesh(model, recs, mat, T, sphere = null) {
+    const isThotnot = mat === this.matNear && (model === this.models[S.thotnot] || model === this.closeModels[S.thotnot]);
+    if (isThotnot && this.speciesMat[S.thotnot]) mat = this.speciesMat[S.thotnot];
     const n = recs.length, iP = new Float32Array(n * 4), iS = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
       const r = recs[i], o = i * 4;
@@ -526,7 +614,8 @@ export class TreeLayer {
     m.matrixAutoUpdate = false;
     m.raycast = () => {};
     m.frustumCulled = true;
-    if (mat === this.matNear) { m.userData.dynamicShadow = true; applyShadowFlags(m); }
+    if (mat === this.matNear || mat === this.speciesMat[S.thotnot]) { m.userData.dynamicShadow = true; applyShadowFlags(m); }
+    if (isThotnot) this._thotnotMeshes.add(m);
     return m;
   }
 
@@ -643,6 +732,7 @@ export class TreeLayer {
     this.closeChunks.delete(obj);
     obj.traverse((m) => {
       if (!m.isMesh) return;
+      this._thotnotMeshes.delete(m);
       for (const k of ['position', 'normal', 'uv', 'aPart', 'aColor', 'aQuad']) m.geometry.deleteAttribute(k);
       m.geometry.index = null;
       m.geometry.dispose();

@@ -427,7 +427,7 @@ export class Terrain {
        reach: 12, out: 0, jade: 0, add: true });
       if (place.pond_water?.polygon_scene_EN) {
         const W = place.pond_water;
-        lakes.push({ poly: W.polygon_scene_EN, reach: 12, out: 0, jade: 0.4, level: W.level_m });   // (olive temple pond, not silt)
+        lakes.push({ poly: W.polygon_scene_EN, reach: 12, out: 0, jade: W.jade ?? 0.4, level: W.level_m });   // (olive temple pond, not silt; quarry lakes clear jade)
         // (the terrain mesh is 20 m: the ground is held at the water level up to 3 m outside, under the authored rim walls,
         // and no bank wall is raised at the mask edge, so the small square basin doesn't come out as a pentagon of walls)
         add(W.polygon_scene_EN, { pit: true, pond: true, flat: 3, water: W.level_m, margin: 0, feather: 0 });

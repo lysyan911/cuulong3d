@@ -1,12 +1,39 @@
-// Enterable An Giang house interiors (Stage 5): attaches furnished open-door interiors to the nearest kit houses
-// within ~60 m of the camera (<= 12 active at once), hiding the closed kit shell while inside range and restoring it
-// seamlessly when leaving. Loaded and compiled with Stage 7 render/prepare.js + warmup.js (zero >100 ms frames).
+// Round 5A — Enterable An Giang House & Shop Interiors (19 distinct variants across 5 house families).
+// Attaches furnished open-door interiors to the nearest kit houses within ~60 m of the camera (<= 12 active at once),
+// hiding the closed kit shell while inside range and restoring it seamlessly when leaving.
+// Stable spatial hash ensures adjacent neighbours differ (tạp hóa, nhà thuốc, quán cà phê, tiệm may/tóc, tiệm vàng,
+// sửa máy, living room; clay/tin/garden rural 3-gian; fisher/net/family canal stilt; Bảy Núi Khmer & Châu Phong/Đa Phước Chăm;
+// market café, quán ăn & dry-goods shop). Core 5 templates warm at boot; extra 14 variants stream lazily on demand (0 frames >100 ms).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadImageBitmapTexture, queueTextureUploads, queueCpuJob, fetchBuffer } from './render/prepare.js';
 import { warm, applyShadowFlags } from './render/warmup.js';
+import { hash12 } from './surface.js';
 
 const BASE = 'models/kit/interiors/';
 const STYLE = { tube: 0, block: 1, gable: 2, hip: 3, stilt: 4, khmer: 5, hall: 6 };
+
+const CORE_IDS = [
+  'interior-shophouse',
+  'interior-rural-3gian',
+  'interior-canal-stilt',
+  'interior-khmer',
+  'interior-market-cafe',
+];
+
+const SHOP_VARIANTS = [
+  'interior-shophouse',
+  'interior-shophouse-pharmacy',
+  'interior-shophouse-cafe',
+  'interior-shophouse-tailor',
+  'interior-shophouse-gold',
+  'interior-shophouse-repair',
+  'interior-shophouse-living',
+];
+const MARKET_VARIANTS = ['interior-market-cafe', 'interior-market-eatery', 'interior-market-produce'];
+const RURAL_VARIANTS  = ['interior-rural-3gian', 'interior-rural-tin', 'interior-rural-garden'];
+const STILT_VARIANTS  = ['interior-canal-stilt', 'interior-canal-stilt-net', 'interior-canal-stilt-family'];
+const KHMER_VARIANTS  = ['interior-khmer', 'interior-khmer-farm'];
 
 function parseInteriorGlb(buf) {
   const dv = new DataView(buf), jsonLen = dv.getUint32(12, true);
@@ -54,8 +81,36 @@ function parseInteriorGlb(buf) {
   return meshes;
 }
 
+function toMergedGeo(rawList) {
+  if (!rawList.length) return null;
+  const parts = [];
+  for (const { geo, isLamp } of rawList) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    for (const k of Object.keys(g.attributes)) {
+      if (k !== 'position' && k !== 'normal' && k !== 'uv' && k !== 'color') g.deleteAttribute(k);
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const n = g.attributes.position.count;
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    const colArr = new Float32Array(n * 3);
+    const src = g.attributes.color;
+    for (let i = 0; i < n; i++) {
+      let r = src ? src.getX(i) : 1, gr = src ? src.getY(i) : 1, b = src ? src.getZ(i) : 1;
+      if (isLamp) { r = Math.min(2.0, r * 1.65); gr = Math.min(2.0, gr * 1.58); b = Math.min(2.0, b * 1.32); }
+      colArr[i * 3] = r; colArr[i * 3 + 1] = gr; colArr[i * 3 + 2] = b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+    parts.push(g);
+    geo.dispose();
+  }
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  if (merged) merged.computeBoundingSphere();
+  return merged;
+}
+
 export class InteriorsLayer {
-  constructor(buildings, { maxActive = 12, attachR = 60, releaseR = 74 } = {}) {
+  constructor(buildings, { maxActive = 4, attachR = 32, releaseR = 40 } = {}) {
     this.buildings = buildings;
     this.maxActive = maxActive;
     this.attachR = attachR;
@@ -63,7 +118,9 @@ export class InteriorsLayer {
     this.group = new THREE.Group();
     this.group.name = 'interiors';
     this.group.matrixAutoUpdate = false;
+    this.manifest = null;
     this.templates = {};
+    this.loadingIds = new Set();
     this.active = new Map();          // `${tileIdx}:${houseIdx}` -> { T, i, obj, type, x, y, z, w, d }
     this.pinned = [];                 // [{ x, z, type }] forced interior type for specific postcard houses
     this.ready = false;
@@ -77,45 +134,75 @@ export class InteriorsLayer {
     this.pinned.push({ x, z: -yNorth, type });
   }
 
+  async _loadTemplate(id, priority = 0) {
+    if (this.templates[id] || this.loadingIds.has(id)) return;
+    const info = this.manifest?.models?.[id];
+    if (!info) return;
+    this.loadingIds.add(id);
+    try {
+      const buf = await fetchBuffer(BASE + info.file, priority);
+      await queueCpuJob(() => {
+        const parts = parseInteriorGlb(buf);
+        const root = new THREE.Group();
+        root.name = id;
+        // Bake ALL opaque walls, floors, shelves, 3D goods & glowing lamps into ONE single merged mesh (1 draw call!)
+        const opaqueList = parts.filter((p) => p.kind !== 'glass').map((p) => ({ geo: p.geo, isLamp: p.kind === 'lamp' }));
+        const glassList = parts.filter((p) => p.kind === 'glass').map((p) => ({ geo: p.geo, isLamp: false }));
+        const mainGeo = toMergedGeo(opaqueList);
+        if (mainGeo) {
+          const m = new THREE.Mesh(mainGeo, this.mats.opaque);
+          m.name = 'main';
+          m.matrixAutoUpdate = false;
+          m.raycast = () => {};
+          m.userData.noShadow = true;
+          root.add(m);
+        }
+        const glassGeo = toMergedGeo(glassList);
+        if (glassGeo) {
+          const gm = new THREE.Mesh(glassGeo, this.mats.glass);
+          gm.name = 'glass';
+          gm.matrixAutoUpdate = false;
+          gm.raycast = () => {};
+          gm.userData.noShadow = true;
+          gm.visible = false; // enabled ONLY on the single closest interior (< 16 m)!
+          root.add(gm);
+        }
+        this.templates[id] = { root, info };
+        this.lastScanPos.set(Infinity, Infinity, Infinity);
+      }, priority);
+    } catch (e) {
+      console.warn('Interior variant unavailable:', id, e.message);
+    } finally {
+      this.loadingIds.delete(id);
+    }
+  }
+
   async load(priority = 0) {
     if (this.ready || this.loading) return;
     this.loading = true;
     try {
       const manifest = await fetch(BASE + 'interiors.json').then((r) => r.json());
+      this.manifest = manifest;
       const atlas = await loadImageBitmapTexture(BASE + manifest.atlas, {
         flipY: false, colorSpace: THREE.SRGBColorSpace, anisotropy: 4,
       });
       await queueTextureUploads([atlas], priority);
-      // Bright natural daytime bounce via emissiveMap + baked COLOR_0 daylight & lamp pools (NO black rooms!),
-      // shifting smoothly to rich warm golden lamp glow at sunset/dusk/night (0 dynamic PointLights).
+      // Responsive day/dusk/night interior bounce (zero dynamic PointLights; warm tungsten glow at dusk/night)
       const matOpaque = new THREE.MeshStandardMaterial({
         map: atlas, vertexColors: true, roughness: 0.78, metalness: 0.0,
-        emissive: new THREE.Color(0xfff4e0), emissiveMap: atlas, emissiveIntensity: 0.58,
+        emissive: new THREE.Color(0xfff4e0), emissiveMap: atlas, emissiveIntensity: 0.56,
       });
       const matGlass = new THREE.MeshStandardMaterial({
         map: atlas, roughness: 0.22, metalness: 0.08, transparent: true, opacity: 0.42, depthWrite: false,
       });
-      const matLamp = new THREE.MeshBasicMaterial({ map: atlas, color: 0xfff2cc });
+      const matLamp = new THREE.MeshBasicMaterial({ map: atlas, color: 0xfff4d0 });
       this.mats = { opaque: matOpaque, glass: matGlass, lamp: matLamp };
 
-      const entries = Object.entries(manifest.models);
       const probe = new THREE.Group();
-      for (const [id, info] of entries) {
-        const buf = await fetchBuffer(BASE + info.file, priority);
-        await queueCpuJob(() => {
-          const parts = parseInteriorGlb(buf);
-          const root = new THREE.Group();
-          root.name = id;
-          for (const p of parts) {
-            const m = new THREE.Mesh(p.geo, this.mats[p.kind]);
-            m.matrixAutoUpdate = false;
-            m.raycast = () => {};
-            if (p.kind === 'lamp' || p.kind === 'glass') m.userData.noShadow = true;
-            root.add(m);
-          }
-          this.templates[id] = { root, info };
-          probe.add(root.clone());
-        }, priority);
+      for (const id of CORE_IDS) {
+        if (!manifest.models[id]) continue;
+        await this._loadTemplate(id, priority);
+        if (this.templates[id]) probe.add(this.templates[id].root.clone());
       }
       applyShadowFlags(probe);
       await warm(probe, { batchSize: 1, priority: Math.max(1, priority) });
@@ -128,31 +215,46 @@ export class InteriorsLayer {
     }
   }
 
-  /** Choose matching enterable interior template for a house (or null if ineligible). */
+  /** Choose matching enterable interior template for a house using stable spatial hash so neighbours differ. */
   pickType(style, W, D, H, seed, x, z) {
     for (const p of this.pinned) {
       if (Math.abs(p.x - x) < 2.0 && Math.abs(p.z - z) < 2.0) return p.type;
     }
     const yN = -z;
+    const h = hash12(Math.round(x * 0.5) + 19.3, Math.round(z * 0.5) - 7.1);
+    const pick = (arr) => arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
+
     const inOldMarket = (x + 5650) ** 2 + (yN - 15250) ** 2 < 1100 * 1100
-                     || (x - 7140) ** 2 + (yN - 25380) ** 2 < 950 * 950;
+                     || (x - 7140) ** 2 + (yN - 25380) ** 2 < 950 * 950
+                     || (x - 28959) ** 2 + (yN + 20329) ** 2 < 420 * 420;
     const inBayNui = (x + 19072) ** 2 + (yN + 16545) ** 2 < 7000 * 7000
-                  || (x + 24801) ** 2 + (yN - 4105) ** 2 < 4600 * 4600;
+                  || (x + 24801) ** 2 + (yN - 4105) ** 2 < 4600 * 4600
+                  || (x + 29143) ** 2 + (yN + 8383) ** 2 < 3500 * 3500;
+    // Châu Phong, Đa Phước, Khánh Hòa & Búng Bình Thiên historic Chăm river villages
+    const inChamZone = (x + 4100) ** 2 + (yN - 15450) ** 2 < 2400 * 2400
+                    || (x + 1700) ** 2 + (yN - 22000) ** 2 < 3800 * 3800
+                    || (x + 7600) ** 2 + (yN - 35900) ** 2 < 2800 * 2800;
+
     if (style === STYLE.tube) {
       if (W < 3.4 || W > 7.6 || D < 7.5 || D > 18.0 || H < 5.5 || H > 8.6) return null;
-      return ((seed * 11.7) % 1) < (inOldMarket ? 0.55 : 0.28) ? 'interior-market-cafe' : 'interior-shophouse';
+      const h2 = hash12(Math.round(x * 0.25) - 41.7, Math.round(z * 0.25) + 13.9);
+      if (h2 < (inOldMarket ? 0.58 : 0.22)) return pick(MARKET_VARIANTS);
+      return pick(SHOP_VARIANTS);
     }
     if (style === STYLE.gable || style === STYLE.hip) {
       if (W < 5.2 || W > 13.0 || D < 7.0 || D > 17.0 || H > 5.0) return null;
-      return (inBayNui && ((seed * 11.7) % 1) < 0.35) ? 'interior-khmer' : 'interior-rural-3gian';
+      if (inBayNui && ((seed * 11.7) % 1) < 0.35) return pick(KHMER_VARIANTS);
+      return pick(RURAL_VARIANTS);
     }
     if (style === STYLE.stilt) {
       if (W < 4.0 || W > 10.0 || D < 7.0 || D > 17.0) return null;
-      return 'interior-canal-stilt';
+      if (inChamZone && h < 0.68) return 'interior-cham-stilt';
+      return pick(STILT_VARIANTS);
     }
     if (style === STYLE.khmer) {
       if (W < 4.2 || W > 10.5 || D < 7.0 || D > 17.0) return null;
-      return 'interior-khmer';
+      if (inChamZone) return 'interior-cham-stilt';
+      return pick(KHMER_VARIANTS);
     }
     return null;
   }
@@ -166,6 +268,20 @@ export class InteriorsLayer {
     return false;
   }
 
+  _liveGroundY(x, z, gy, theta, dep, isStilt = false) {
+    const t = this.buildings.terrain;
+    if (!t) return gy + (isStilt ? 0.30 : 0.62);
+    const ex = t.ex || 1;
+    const c = Math.cos(theta), s = Math.sin(theta), hd = dep * 0.48;
+    const h0 = t.heightAt(x, -z) * ex;
+    const hF = t.heightAt(x + c * hd, -(z - s * hd)) * ex;
+    const hB = t.heightAt(x - c * hd, -(z + s * hd)) * ex;
+    const hL = t.heightAt(x + s * 3.0, -(z + c * 3.0)) * ex;
+    const hR = t.heightAt(x - s * 3.0, -(z - c * 3.0)) * ex;
+    // Ground-floor interiors sit +0.62 m above live terrain max so adjacent road/yard slabs never cut through stools/tiles
+    return Math.max(gy, h0, hF, hB, hL, hR) + (isStilt ? 0.30 : 0.62);
+  }
+
   _spawn(key, T, i, type) {
     const tpl = this.templates[type];
     if (!tpl) return;
@@ -174,9 +290,9 @@ export class InteriorsLayer {
     const W = D.iB[o3], dep = D.iB[o3 + 1];
     const sx = Math.min(1.32, Math.max(0.75, W / tpl.info.width));
     const sz = Math.min(1.32, Math.max(0.75, dep / tpl.info.depth));
+    const baseY = this._liveGroundY(x, z, gy, theta, dep, !!tpl.info.floor_y);
     const obj = tpl.root.clone();
-    obj.position.set(x, gy + 0.3, z);
-    // Exact match to kit.js / houses.js orientation: (-sin*x + cos*z, y, -cos*x - sin*z)
+    obj.position.set(x, baseY, z);
     obj.rotation.set(0, Math.PI * 0.5 + theta, 0);
     obj.scale.set(sx, 1.0, sz);
     obj.matrixAutoUpdate = false;
@@ -184,10 +300,10 @@ export class InteriorsLayer {
     obj.updateMatrixWorld(true);
     applyShadowFlags(obj);
     obj.userData.noReflect = true;
-    // Flag 2 hides the closed kit shell AND tells props.js not to drop a closed hero model on top of this interior
     this.buildings.setHidden(T, i, 2);
     this.group.add(obj);
-    this.active.set(key, { T, i, obj, type, x, y: gy + 0.3, z, w: W, d: dep });
+    const glassMesh = obj.getObjectByName('glass') || null;
+    this.active.set(key, { T, i, obj, glassMesh, type, x, y: baseY, z, w: W, d: dep });
     if (this.props) this.props.lastPick = null;
   }
 
@@ -206,7 +322,11 @@ export class InteriorsLayer {
           if (W < wRange[0] || W > wRange[1] || dep < dRange[0] || dep > dRange[1] || H < hRange[0] || H > hRange[1]) continue;
           const x = D.iA[i * 4], z = D.iA[i * 4 + 2];
           const d2 = (x - nearX) ** 2 + (-z - nearYN) ** 2;
-          if (d2 < bd) { bd = d2; best = { x, gy: D.iA[i * 4 + 1] + 0.3, z, theta: D.iA[i * 4 + 3], W, dep }; }
+          if (d2 < bd) {
+            bd = d2;
+            const th = D.iA[i * 4 + 3];
+            best = { x, gy: this._liveGroundY(x, z, D.iA[i * 4 + 1], th, dep), z, theta: th, W, dep };
+          }
         }
       }
     }
@@ -225,18 +345,19 @@ export class InteriorsLayer {
     const a = this.active.get(key);
     if (!a) return;
     this.group.remove(a.obj);
-    this.buildings.setHidden(a.T, a.i, 0); // restores iC.w = 4 (kit model) cleanly
+    this.buildings.setHidden(a.T, a.i, 0);
     this.active.delete(key);
   }
 
   update(camera, sunDir = null, fastMoving = false) {
     if (!this.ready || !this.group.visible) return;
-    // Responsive interior lighting: bright neutral-warm daylight bounce by day, glowing golden lamps at sunset/night
+    // Day/dusk/night interior lighting: crisp daylight bounce by day, glowing golden lamps & warm shopfronts at dusk/night
     if (this.mats && sunDir) {
       const sunH = Math.max(0, Math.min(1, sunDir.y));
-      const nightFactor = 1.0 - Math.min(1.0, sunH / 0.42);
-      this.mats.opaque.emissiveIntensity = 0.58 + nightFactor * 0.34;
-      this.mats.opaque.emissive.setRGB(1.0, 0.96 - nightFactor * 0.14, 0.88 - nightFactor * 0.34);
+      const nightFactor = 1.0 - Math.min(1.0, sunH / 0.38);
+      this.mats.opaque.emissiveIntensity = 0.56 + nightFactor * 0.58;
+      this.mats.opaque.emissive.setRGB(1.0, 0.96 - nightFactor * 0.16, 0.88 - nightFactor * 0.40);
+      this.mats.lamp.color.setRGB(1.0, 0.96 - nightFactor * 0.06, 0.84 - nightFactor * 0.22);
     }
     this.frame++;
     const p = camera.position;
@@ -254,14 +375,14 @@ export class InteriorsLayer {
     const half = bld.tileM * 0.5 + this.attachR + 20;
     const att2 = this.attachR * this.attachR;
     const rel2 = this.releaseR * this.releaseR;
+    const fwd = new THREE.Vector3();
+    camera.getWorldDirection(fwd);
 
-    // 1. Release active interiors that moved out of release radius
     for (const [k, a] of [...this.active]) {
       const dx = p.x - a.x, dz = p.z - a.z;
       if (dx * dx + dz * dz > rel2) this._release(k);
     }
 
-    // 2. Find nearest eligible kit houses within attachR
     const cands = [];
     for (let ti = 0; ti < bld.tiles.length; ti++) {
       const T = bld.tiles[ti];
@@ -277,8 +398,16 @@ export class InteriorsLayer {
           const dx = p.x - x, dz = p.z - z, d2 = dx * dx + dz * dz;
           if (d2 > att2) continue;
           const type = this.pickType(D.iC[i * 4], D.iB[i * 3], D.iB[i * 3 + 1], D.iB[i * 3 + 2], D.iC[i * 4 + 2] / 255, x, z);
-          if (!type || !this.templates[type]) continue;
-          cands.push({ d2: isPinned ? d2 * 0.01 : d2, key, T, i, type });
+          if (!type) continue;
+          // Lazy-stream extra variant GLB asynchronously if not yet parsed; fall back cleanly only after loaded
+          if (!this.templates[type]) {
+            this._loadTemplate(type, 1);
+            continue;
+          }
+          const d = Math.sqrt(d2) || 1;
+          const dot = (dx * (-fwd.x) + dz * (-fwd.z)) / d;
+          const weight = isPinned ? 0.01 : (dot > 0.15 ? 0.65 : 1.85);
+          cands.push({ d2: d2 * weight, key, T, i, type });
         }
       }
     }
@@ -288,13 +417,21 @@ export class InteriorsLayer {
     for (const k of [...this.active.keys()]) {
       if (!keep.has(k)) this._release(k);
     }
-    // Pace spawning to max 1 interior per frame so arrival stays completely stutter-free (<100 ms)
     let spawned = 0;
     for (const c of cands) {
       if (this.active.size >= this.maxActive || spawned >= 1) break;
       if (!keep.has(c.key) || this.active.has(c.key)) continue;
       this._spawn(c.key, c.T, c.i, c.type);
       spawned++;
+    }
+    // Only the single interior the camera is inside or right next to (< 16 m) enables full-detail translucent glass/net!
+    let closestKey = null, bestD2 = 16 * 16;
+    for (const [k, a] of this.active) {
+      const d2 = (p.x - a.x) ** 2 + (p.z - a.z) ** 2;
+      if (d2 < bestD2) { bestD2 = d2; closestKey = k; }
+    }
+    for (const [k, a] of this.active) {
+      if (a.glassMesh) a.glassMesh.visible = (k === closestKey);
     }
   }
 }

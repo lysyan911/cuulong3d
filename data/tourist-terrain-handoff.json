@@ -732,7 +732,72 @@
     }
    ],
    "source": "https://phatgiao.org.vn/chua-van-linh-tren-dinh-nui-cam-chon-binh-yen-giua-thien-nhien-ky-vi-d72738.html",
-   "height_origin_m": 520.852468
+   "height_origin_m": 520.852468,
+   "ground": [
+    {
+     "kind": "lawn",
+     "polygon_scene_EN": [
+      [
+       -21325,
+       -7465
+      ],
+      [
+       -21170,
+       -7465
+      ],
+      [
+       -21170,
+       -7310
+      ],
+      [
+       -21325,
+       -7310
+      ]
+     ]
+    },
+    {
+     "kind": "paved",
+     "polygon_scene_EN": [
+      [
+       -21224,
+       -7411
+      ],
+      [
+       -21224,
+       -7351
+      ],
+      [
+       -21265,
+       -7351
+      ],
+      [
+       -21265,
+       -7411
+      ]
+     ]
+    },
+    {
+     "kind": "garden",
+     "polygon_scene_EN": [
+      [
+       -21224,
+       -7424
+      ],
+      [
+       -21224,
+       -7411
+      ],
+      [
+       -21265,
+       -7411
+      ],
+      [
+       -21265,
+       -7424
+      ]
+     ]
+    }
+   ]
   },
   {
    "id": "phat-lon",
@@ -835,7 +900,72 @@
    ],
    "source": "https://chuaxaloi.vn/thong-tin/phat-di-lac-va-pho-tuong-o-nui-cam/1183.html",
    "height_origin_m": 525.589573,
-   "implementation": "terrain.setPatches: courts, terraces, ramps and mapped lake banks; lake water stays surface.js"
+   "implementation": "terrain.setPatches: courts, terraces, ramps and mapped lake banks; lake water stays surface.js",
+   "ground": [
+    {
+     "kind": "lawn",
+     "polygon_scene_EN": [
+      [
+       -21105,
+       -7175
+      ],
+      [
+       -20990,
+       -7175
+      ],
+      [
+       -20990,
+       -7070
+      ],
+      [
+       -21105,
+       -7070
+      ]
+     ]
+    },
+    {
+     "kind": "paved",
+     "polygon_scene_EN": [
+      [
+       -21065,
+       -7111
+      ],
+      [
+       -21038,
+       -7138
+      ],
+      [
+       -21011,
+       -7111
+      ],
+      [
+       -21038,
+       -7084
+      ]
+     ]
+    },
+    {
+     "kind": "garden",
+     "polygon_scene_EN": [
+      [
+       -21078,
+       -7148
+      ],
+      [
+       -21048,
+       -7165
+      ],
+      [
+       -21018,
+       -7148
+      ],
+      [
+       -21048,
+       -7132
+      ]
+     ]
+    }
+   ]
   },
   {
    "id": "nui-cam",
@@ -5920,7 +6050,28 @@
       -14122.0,
       260.0
      ]
-    ]
+    ],
+    {
+     "polygon_scene_EN": [
+      [
+       -14174.0,
+       258.0
+      ],
+      [
+       -14142.0,
+       262.0
+      ],
+      [
+       -14142.0,
+       362.0
+      ],
+      [
+       -14174.0,
+       358.0
+      ]
+     ],
+     "note": "Claude 2026-12-08 (round 4 photo spot): the ~42 m perimeter canal under Cầu Kiều (OSM bridge 1380843674, -14179,327 to -14133.6,339), joining OSM canal 143175536; the 20 m mask reads it as land"
+    }
    ],
    "roads3d_bridge_suppression_request": {
     "note": "CRITICAL visual fix for Claude (roads.py / roads3d.js): OSM tags the Tra Su bamboo boardwalks (ways 1380648021 core loop & 1380659610 west entry) as bridge=boardwalk, highway=footway, causing roads3d.js to extrude a giant ~12 m tall elevated highway bridge arch directly above our authored +1.35 m bamboo boardwalks (and a duplicate bridge deck over Cau Kieu OSM 1380843674 and core footbridge 1380648022). Suppressing roads3d bridge extrusion for these 4 OSM ways / bboxes removes the giant brown overpass arch immediately.",
@@ -8549,6 +8700,64 @@
    "reflect_always_request": "final-soai-so",
    "notes": "1) Apply flat mountain reservoir water at Ho Soai So (final-soai-so-lake, level_m=19.5 m, OSM way 170057751). 2) Add final-soai-so to REFLECT_ALWAYS in web/src/main.js so the submerged thot not palms, dam wall and Nui Co To flank mirror in the lake.",
    "implementation": "Applied by Claude 2026-11-26: lake (level 19.5 m, jade 0.55) read by terrain.js; REFLECT_ALWAYS final-soai-so (main.js); reviewed live."
+  },
+  {
+   "id": "ps-ho-latina",
+   "applied": true,
+   "pond_water": {
+    "polygon_scene_EN": [
+     [
+      -19117.1,
+      -12248.3
+     ],
+     [
+      -19107.8,
+      -12240.0
+     ],
+     [
+      -19104.3,
+      -12233.4
+     ],
+     [
+      -19102.2,
+      -12223.0
+     ],
+     [
+      -19104.3,
+      -12215.5
+     ],
+     [
+      -19090.1,
+      -12221.7
+     ],
+     [
+      -19083.9,
+      -12228.2
+     ],
+     [
+      -19082.7,
+      -12237.0
+     ],
+     [
+      -19087.6,
+      -12243.5
+     ],
+     [
+      -19097.3,
+      -12250.2
+     ],
+     [
+      -19107.2,
+      -12253.3
+     ],
+     [
+      -19117.1,
+      -12248.3
+     ]
+    ],
+    "level_m": 13.0,
+    "jade": 1.0
+   }
   }
  ]
 }

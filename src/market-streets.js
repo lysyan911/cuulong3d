@@ -248,6 +248,12 @@ export class MarketStreetsLayer {
             tight = true;
             if (!validSpot(x, y) || onCarriageway(x, y, 0.65) || inHouse(x, y, 0.25)) continue;
           }
+          // Stalls front shops: a building must stand within 14 m behind the spot, and no other carriageway may
+          // run just behind it (that is a median or a verge between roads). Claude, 2026-12-08 town audit (An Châu).
+          let backed = false, median = false;
+          for (let k = 2.5; k <= 14 && !backed; k += 1.5) if (inHouse(x + nx * sd * k, y + ny * sd * k, 0.2)) backed = true;
+          for (let k = 2; k <= 9 && !median; k += 1.5) if (onCarriageway(x + nx * sd * k, y + ny * sd * k, 0.3)) median = true;
+          if (!backed || median) continue;
           if (!claim(x, y, 3.0)) continue;
           // Blender local +Y -> Three.js -Z; yaw = atan2(-fx, fy) faces the stall directly out toward the street!
           const fx = -nx * sd, fy = -ny * sd;
@@ -304,8 +310,7 @@ export class MarketStreetsLayer {
         box.expandByPoint(_p);
       }
       mesh.instanceMatrix.needsUpdate = true;
-      if (id === 'crates-baskets' || id === 'umbrella-produce') mesh.userData.noShadow = true;
-      else mesh.userData.dynamicShadow = true;
+      mesh.userData.noShadow = true; // market stalls/crates skip shadow pass to keep dense town centres >= 55 fps
       applyShadowFlags(mesh);
       mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(Z.x, this.terrain.heightAt(Z.x, Z.y) * ex, -Z.y), Z.r + 25);
       mesh.computeBoundingSphere = () => {};
